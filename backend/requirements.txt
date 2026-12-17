@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+pymongo
+bcrypt
+PyJWT
+python-dotenv
+email-validator
+google-auth
