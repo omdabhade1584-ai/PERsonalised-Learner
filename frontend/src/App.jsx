@@ -5,11 +5,11 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import Login from "./components/Login";
 import Register from "./components/Register";
 
-import Home from "./pages/Home";
-import ForgotPassword from "./pages/ForgotPassword";
-import ResetLinkSent from "./pages/ResetLinkSent";
-import TeacherLogin from "./pages/TeacherLogin";
-import AdminLogin from "./pages/AdminLogin";
+import Home from "./Pages/Home";
+import ForgotPassword from "./Pages/ForgotPassword";
+import ResetLinkSent from "./Pages/ResetLinkSent";
+import TeacherLogin from "./Pages/TeacherLogin";
+import AdminLogin from "./Pages/AdminLogin";
 
 function App() {
   return (
