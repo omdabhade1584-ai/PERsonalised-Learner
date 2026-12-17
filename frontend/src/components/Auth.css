@@ -200,3 +200,191 @@ body {
     font-size: 12px;
   }
 }
+
+/* STUDENT LOGIN PAGE */
+
+.login-page {
+  min-height: 100vh;
+  display: flex;
+  background: #fff;
+  font-family: Arial, sans-serif;
+}
+
+.login-left {
+  width: 48%;
+  min-height: 100vh;
+  padding: 45px 8%;
+  background: linear-gradient(145deg, #172554, #312e81);
+  color: white;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.login-brand {
+  font-size: 24px;
+  font-weight: bold;
+  color: white;
+  text-decoration: none;
+}
+
+.login-brand span {
+  color: #a5b4fc;
+}
+
+.login-welcome {
+  max-width: 480px;
+}
+
+.login-tag {
+  color: #a5b4fc;
+  font-size: 12px;
+  letter-spacing: 2px;
+  font-weight: bold;
+}
+
+.login-welcome h1 {
+  font-size: clamp(35px, 4vw, 52px);
+  line-height: 1.2;
+  margin: 22px 0;
+}
+
+.login-welcome > p:not(.login-tag) {
+  color: #cbd5e1;
+  line-height: 1.8;
+  font-size: 15px;
+}
+
+.login-benefits {
+  margin-top: 35px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: #e0e7ff;
+  font-size: 14px;
+}
+
+.login-left-footer {
+  color: #a5b4fc;
+  font-size: 13px;
+}
+
+.login-right {
+  flex: 1;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 25px;
+  background: #f8faff;
+}
+
+.login-form-card {
+  width: 100%;
+  max-width: 430px;
+}
+
+.back-home {
+  color: #6366f1;
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.login-heading {
+  margin: 35px 0;
+}
+
+.login-heading h2 {
+  color: #172554;
+  font-size: 32px;
+  margin-bottom: 10px;
+}
+
+.login-heading p {
+  color: #64748b;
+  font-size: 14px;
+}
+
+.login-form-card form {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.login-form-card form > label {
+  color: #334155;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.login-form-card input:not([type="checkbox"]) {
+  width: 100%;
+  padding: 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  outline: none;
+  background: white;
+  color: #172554;
+  font-size: 14px;
+}
+
+.login-form-card input:focus {
+  border-color: #6366f1;
+  box-shadow: 0 0 0 3px rgba(99,102,241,0.1);
+}
+
+.login-form-card .password-box {
+  position: relative;
+}
+
+.login-form-card .password-box input {
+  padding-right: 65px;
+}
+
+.login-form-card .form-options {
+  margin: 8px 0;
+}
+
+.login-form-card .form-options a {
+  color: #4f46e5;
+  text-decoration: none;
+}
+
+.login-form-card .auth-button {
+  background: #4f46e5;
+  border-radius: 8px;
+}
+
+.login-form-card .auth-button:hover {
+  background: #3730a3;
+}
+
+.login-form-card .auth-switch {
+  margin-top: 28px;
+}
+
+.login-form-card .auth-switch a {
+  color: #4f46e5;
+  font-weight: bold;
+  text-decoration: none;
+}
+
+@media (max-width: 750px) {
+  .login-page {
+    flex-direction: column;
+  }
+
+  .login-left {
+    width: 100%;
+    min-height: 350px;
+    padding: 30px;
+  }
+
+  .login-left-footer {
+    margin-top: 30px;
+  }
+
+  .login-right {
+    min-height: 600px;
+  }
+}

@@ -1,0 +1,269 @@
+
+.home-page {
+  font-family: Arial, sans-serif;
+  color: #172554;
+  background: #ffffff;
+}
+
+.home-navbar {
+  min-height: 78px;
+  padding: 15px 7%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: white;
+  box-shadow: 0 2px 15px rgba(0,0,0,0.05);
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.home-navbar h2 {
+  color: #172554;
+  font-size: 23px;
+}
+
+.home-navbar h2 span {
+  color: #6366f1;
+}
+
+.nav-links, .nav-buttons {
+  display: flex;
+  align-items: center;
+  gap: 25px;
+}
+
+.nav-links a, .nav-login {
+  text-decoration: none;
+  color: #475569;
+  font-size: 14px;
+}
+
+.nav-register, .primary-btn {
+  background: #4f46e5;
+  color: white;
+  padding: 13px 22px;
+  border-radius: 8px;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.hero-section {
+  min-height: 570px;
+  padding: 75px 9%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 50px;
+  background: linear-gradient(120deg, #eef2ff, #f8faff);
+}
+
+.hero-content {
+  max-width: 570px;
+}
+
+.hero-tag, .section-tag {
+  color: #4f46e5;
+  font-size: 12px;
+  font-weight: bold;
+  letter-spacing: 2px;
+}
+
+.hero-content h1 {
+  font-size: clamp(42px, 5vw, 62px);
+  line-height: 1.15;
+  margin: 22px 0;
+  color: #172554;
+}
+
+.hero-content h1 span {
+  color: #6366f1;
+}
+
+.hero-description {
+  color: #588edb;
+  font-size: 17px;
+  line-height: 1.8;
+  max-width: 510px;
+}
+
+.hero-actions {
+  display: flex;
+  gap: 15px;
+  margin-top: 30px;
+  flex-wrap: wrap;
+}
+
+.secondary-btn {
+  padding: 13px 22px;
+  border: 1px solid #6366f1;
+  color: #4f46e5;
+  border-radius: 8px;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.hero-note {
+  margin-top: 25px;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.hero-visual {
+  width: 390px;
+  max-width: 100%;
+}
+
+.learning-card {
+  background: white;
+  border-radius: 20px;
+  padding: 30px;
+  box-shadow: 0 20px 50px rgba(79,70,229,0.12);
+}
+
+.card-top {
+  display: flex;
+  justify-content: space-between;
+  color: #6366f1;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.learning-card h3 {
+  margin-top: 28px;
+  font-size: 24px;
+}
+
+.learning-card > p {
+  color: #5293ee;
+  font-size: 13px;
+  margin: 10px 0 30px;
+}
+
+.progress-info {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.progress-bar {
+  height: 9px;
+  background: #e0e7ff;
+  border-radius: 10px;
+  margin-top: 12px;
+}
+
+.progress-bar div {
+  width: 75%;
+  height: 100%;
+  background: #6366f1;
+  border-radius: 10px;
+}
+
+.learning-bottom {
+  display: flex;
+  justify-content: space-between;
+  text-align: center;
+  margin-top: 35px;
+  color: #649ff3;
+  font-size: 12px;
+  line-height: 2;
+}
+
+.learning-bottom strong {
+  color: #172554;
+  font-size: 17px;
+}
+
+.features-section, .role-section {
+  padding: 75px 8%;
+  text-align: center;
+}
+
+.features-section h2, .role-section h2 {
+  font-size: 32px;
+  margin: 15px 0 35px;
+}
+
+.feature-grid, .role-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 25px;
+  margin-top: 35px;
+}
+
+.feature-card, .role-card {
+  padding: 30px 22px;
+  border: 1px solid #e2e8f0;
+  border-radius: 15px;
+  text-align: center;
+  text-decoration: none;
+  color: #172554;
+  transition: 0.3s;
+}
+
+.feature-card:hover, .role-card:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 12px 30px rgba(0,0,0,0.07);
+}
+
+.feature-card > span, .role-card > span {
+  font-size: 35px;
+}
+
+.feature-card h3, .role-card h3 {
+  margin: 18px 0 12px;
+}
+
+.feature-card p, .role-card p {
+  color: #64748b;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.role-section {
+  background: #f8faff;
+}
+
+.role-card strong {
+  display: inline-block;
+  color: #4f46e5;
+  margin-top: 22px;
+}
+
+.home-footer {
+  background: #172554;
+  color: white;
+  padding: 35px 20px;
+  text-align: center;
+}
+
+.home-footer p {
+  color: #cbd5e1;
+  margin-top: 12px;
+  font-size: 13px;
+}
+
+@media (max-width: 800px) {
+  .hero-section {
+    flex-direction: column;
+    text-align: center;
+    padding: 55px 6%;
+  }
+
+  .hero-actions {
+    justify-content: center;
+  }
+
+  .feature-grid, .role-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .hero-visual {
+    width: 100%;
+    max-width: 390px;
+  }
+
+  .nav-links {
+    display: none;
+  }
+}
