@@ -2,6 +2,8 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from datetime import datetime, timezone
+from models import UserLogin
+from auth import verify_password, create_access_token
 
 from database import users_collection
 from models import UserRegister
@@ -61,4 +63,43 @@ def register_user(user: UserRegister):
         "name": user.name,
         "email": user.email,
         "role": user.role
+    }
+
+@app.post("/login")
+def login_user(user: UserLogin):
+
+    # Find user by email
+    existing_user = users_collection.find_one({
+        "email": user.email
+    })
+
+    if not existing_user:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid email or password"
+        )
+
+    # Verify password
+    if not verify_password(
+        user.password,
+        existing_user["password"]
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid email or password"
+        )
+
+    # Generate JWT token
+    access_token = create_access_token(
+        existing_user["email"],
+        existing_user["role"]
+    )
+
+    return {
+        "message": "Login successful",
+        "access_token": access_token,
+        "token_type": "bearer",
+        "name": existing_user["name"],
+        "email": existing_user["email"],
+        "role": existing_user["role"]
     }
