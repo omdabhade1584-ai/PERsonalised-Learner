@@ -1,4 +1,5 @@
-
+from fastapi import FastAPI, HTTPException, Depends
+from auth import require_roles
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from datetime import datetime, timezone
@@ -102,4 +103,36 @@ def login_user(user: UserLogin):
         "name": existing_user["name"],
         "email": existing_user["email"],
         "role": existing_user["role"]
+    }
+
+# Student Dashboard
+@app.get("/student/dashboard")
+def student_dashboard(
+    user: dict = Depends(require_roles("student"))
+):
+    return {
+        "message": "Welcome to Student Dashboard",
+        "user": user
+    }
+
+
+# Teacher Dashboard
+@app.get("/teacher/dashboard")
+def teacher_dashboard(
+    user: dict = Depends(require_roles("teacher"))
+):
+    return {
+        "message": "Welcome to Teacher Dashboard",
+        "user": user
+    }
+
+
+# Admin Dashboard
+@app.get("/admin/dashboard")
+def admin_dashboard(
+    user: dict = Depends(require_roles())
+):
+    return {
+        "message": "Welcome to Admin Dashboard",
+        "user": user
     }
