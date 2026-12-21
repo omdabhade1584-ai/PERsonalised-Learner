@@ -7,6 +7,7 @@ db = client["personalised_learner"]
 
 # Create users collection
 users_collection = db["users"]
+student_learning_collection = db["student_learning"]
 
 # Test connection
 try:

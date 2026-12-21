@@ -1,3 +1,4 @@
+from database import student_learning_collection
 from fastapi import FastAPI, HTTPException, Depends
 from auth import require_roles
 from fastapi import FastAPI, HTTPException
@@ -136,3 +137,21 @@ def admin_dashboard(
         "message": "Welcome to Admin Dashboard",
         "user": user
     }
+
+# Student Learning Data
+@app.get("/student/learning-data")
+def get_student_learning_data(
+    user: dict = Depends(require_roles("student"))
+):
+    student_data = student_learning_collection.find_one(
+        {"student_email": user["email"]},
+        {"_id": 0}
+    )
+
+    if not student_data:
+        raise HTTPException(
+            status_code=404,
+            detail="Learning data not found"
+        )
+
+    return student_data
