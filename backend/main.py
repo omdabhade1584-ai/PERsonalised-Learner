@@ -118,14 +118,75 @@ def student_dashboard(
 
 
 # Teacher Dashboard
+
 @app.get("/teacher/dashboard")
 def teacher_dashboard(
     user: dict = Depends(require_roles("teacher"))
 ):
+    # Get all registered students
+    students_data = list(
+        users_collection.find(
+            {"role": "student"},
+            {"_id": 0, "name": 1, "email": 1}
+        )
+    )
+
+    # Get all student learning records
+    learning_records = list(
+        student_learning_collection.find({}, {"_id": 0})
+    )
+
+    # Create a lookup using student email
+    learning_by_email = {}
+
+    for record in learning_records:
+        learning_by_email[record["student_email"]] = record
+
+    # Prepare student performance details
+    student_list = []
+    total_progress = 0
+    students_with_data = 0
+    all_subjects = set()
+
+    for student in students_data:
+        email = student["email"]
+        learning = learning_by_email.get(email)
+
+        progress = 0
+
+        if learning:
+            progress = learning.get("overall_progress", 0)
+            students_with_data += 1
+            total_progress += progress
+
+            for subject in learning.get("subjects", []):
+                all_subjects.add(subject["name"])
+
+        status = "Active" if progress >= 60 else "Needs Attention"
+
+        student_list.append({
+            "name": student.get("name", "Student"),
+            "email": email,
+            "progress": progress,
+            "status": status
+        })
+
+    # Calculate average progress
+    average_progress = (
+        round(total_progress / students_with_data)
+        if students_with_data > 0 else 0
+    )
+
     return {
-        "message": "Welcome to Teacher Dashboard",
-        "user": user
+        "message": "Teacher Dashboard Data",
+        "teacher": user,
+        "total_students": len(students_data),
+        "total_subjects": len(all_subjects),
+        "average_progress": average_progress,
+        "pending_reviews": 0,
+        "students": student_list
     }
+
 
 
 # Admin Dashboard
