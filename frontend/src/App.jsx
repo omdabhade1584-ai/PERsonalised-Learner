@@ -9,6 +9,7 @@ import ForgotPassword from "./Pages/ForgotPassword";
 import Dashboard from "./Pages/Dashboard";
 import ProtectedRoute from "./components/ProtectedRoute";
 import StudentDashboard from "./Pages/StudentDashboard";
+import TeacherDashboard from "./Pages/TeacherDashboard";
 
 function App() {
   return (
@@ -36,7 +37,7 @@ function App() {
           path="/teacher-dashboard"
           element={
             <ProtectedRoute allowedRoles={["teacher"]}>
-              <Dashboard />
+              <TeacherDashboard />
             </ProtectedRoute>
           }
         />
