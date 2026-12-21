@@ -52,6 +52,7 @@ function Login() {
       localStorage.setItem("access_token", data.access_token);
       localStorage.setItem("role", data.role);
       localStorage.setItem("email", data.email);
+      localStorage.setItem("name", data.name);
 
       alert("Login successful!");
       window.location.href = dashboard;

@@ -7,36 +7,48 @@ import Login from "./components/Login";
 import Register from "./components/Register";
 import ForgotPassword from "./Pages/ForgotPassword";
 import Dashboard from "./Pages/Dashboard";
+import ProtectedRoute from "./components/ProtectedRoute";
+import StudentDashboard from "./Pages/StudentDashboard";
 
 function App() {
   return (
     <BrowserRouter>
       <Routes>
 
+        {/* Public Pages */}
         <Route path="/" element={<Home />} />
-
         <Route path="/login" element={<Login />} />
-
         <Route path="/register" element={<Register />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
 
-        <Route
-          path="/forgot-password"
-          element={<ForgotPassword />}
-        />
-
+        {/* Student Dashboard */}
         <Route
           path="/student-dashboard"
-          element={<Dashboard />}
+          element={
+            <ProtectedRoute allowedRoles={["student"]}>
+              <StudentDashboard />
+            </ProtectedRoute>
+          }
         />
 
+        {/* Teacher Dashboard */}
         <Route
           path="/teacher-dashboard"
-          element={<Dashboard />}
+          element={
+            <ProtectedRoute allowedRoles={["teacher"]}>
+              <Dashboard />
+            </ProtectedRoute>
+          }
         />
 
+        {/* Admin Dashboard */}
         <Route
           path="/admin-dashboard"
-          element={<Dashboard />}
+          element={
+            <ProtectedRoute allowedRoles={["admin"]}>
+              <Dashboard />
+            </ProtectedRoute>
+          }
         />
 
       </Routes>
