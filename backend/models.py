@@ -19,3 +19,8 @@ class UserResponse(BaseModel):
     name: str
     email: EmailStr
     role: str
+
+
+class GoogleAuthRequest(BaseModel):
+    credential: str
+    role: Literal["student", "teacher", "admin"] = "student"
