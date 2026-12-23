@@ -1,26 +1,29 @@
-
-import React from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 
 import Home from "./Pages/Home";
-import Login from "./components/Login";
+import Login from "./components/login";
+import TeacherLogin from "./Pages/TeacherLogin";
+import AdminLogin from "./Pages/AdminLogin";
 import Register from "./components/Register";
 import ForgotPassword from "./Pages/ForgotPassword";
-import Dashboard from "./Pages/Dashboard";
+import ResetLinkSent from "./Pages/ResetLinkSent";
 import ProtectedRoute from "./components/ProtectedRoute";
 import StudentDashboard from "./Pages/StudentDashboard";
 import TeacherDashboard from "./Pages/TeacherDashboard";
+import AdminDashboard from "./Pages/AdminDashboard";
 
 function App() {
   return (
     <BrowserRouter>
       <Routes>
-
         {/* Public Pages */}
         <Route path="/" element={<Home />} />
-        <Route path="/login" element={<Login />} />
+        <Route path="/login" element={<Login portalRole="student" />} />
+        <Route path="/teacher-login" element={<TeacherLogin />} />
+        <Route path="/admin-login" element={<AdminLogin />} />
         <Route path="/register" element={<Register />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/reset-link-sent" element={<ResetLinkSent />} />
 
         {/* Student Dashboard */}
         <Route
@@ -47,11 +50,10 @@ function App() {
           path="/admin-dashboard"
           element={
             <ProtectedRoute allowedRoles={["admin"]}>
-              <Dashboard />
+              <AdminDashboard />
             </ProtectedRoute>
           }
         />
-
       </Routes>
     </BrowserRouter>
   );
