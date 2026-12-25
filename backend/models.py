@@ -19,3 +19,61 @@ class UserResponse(BaseModel):
     name: str
     email: EmailStr
     role: str
+
+
+
+# -------------------------------
+# PSYCHOMETRIC ASSESSMENT MODELS
+# -------------------------------
+
+from typing import Literal
+
+
+PsychometricDimension = Literal[
+    "logical_reasoning",
+    "numerical_ability",
+    "verbal_reasoning",
+    "abstract_reasoning",
+    "problem_solving"
+]
+
+QuestionDifficulty = Literal[
+    "easy",
+    "medium",
+    "hard"
+]
+
+
+class PsychometricQuestionCreate(BaseModel):
+    question: str = Field(min_length=5, max_length=1000)
+
+    dimension: PsychometricDimension
+
+    difficulty: QuestionDifficulty
+
+    options: list[str] = Field(
+        min_length=2,
+        max_length=6
+    )
+
+    correct_option_index: int = Field(ge=0, le=5)
+
+    explanation: str = Field(
+        min_length=1,
+        max_length=1000
+    )
+
+
+class PsychometricQuestionPublic(BaseModel):
+    id: str
+    question: str
+    dimension: PsychometricDimension
+    difficulty: QuestionDifficulty
+    options: list[str]
+
+# -------------------------------
+# PSYCHOMETRIC ASSESSMENT ATTEMPT
+# -------------------------------
+
+class PsychometricAttemptCreate(BaseModel):
+    duration_minutes: int = Field(default=60, ge=1, le=120)

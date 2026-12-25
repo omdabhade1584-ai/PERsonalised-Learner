@@ -8,6 +8,8 @@ db = client["personalised_learner"]
 # Create users collection
 users_collection = db["users"]
 student_learning_collection = db["student_learning"]
+psychometric_questions_collection = db["psychometric_questions"]
+psychometric_attempts_collection = db["psychometric_attempts"]
 
 # Test connection
 try:

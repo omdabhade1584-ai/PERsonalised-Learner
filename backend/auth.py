@@ -9,7 +9,10 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 load_dotenv()
 
-SECRET_KEY = os.getenv("SECRET_KEY", "change-this-secret-before-deployment")
+SECRET_KEY = os.getenv("SECRET_KEY")
+
+if not SECRET_KEY:
+    raise RuntimeError("SECRET_KEY is missing from the .env file")
 ALGORITHM = "HS256"
 
 

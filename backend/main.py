@@ -1,7 +1,6 @@
 from database import student_learning_collection
 from fastapi import FastAPI, HTTPException, Depends
 from auth import require_roles
-from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from datetime import datetime, timezone
 from models import UserLogin
@@ -10,6 +9,10 @@ from auth import verify_password, create_access_token
 from database import users_collection
 from models import UserRegister
 from auth import hash_password
+
+from database import psychometric_questions_collection
+from models import PsychometricQuestionCreate
+from bson import ObjectId
 
 app = FastAPI(title="Personalised Learner API")
 
@@ -216,3 +219,98 @@ def get_student_learning_data(
         )
 
     return student_data
+
+
+# ----------------------------------
+# PSYCHOMETRIC QUESTION MANAGEMENT
+# ----------------------------------
+
+@app.post("/psychometric/questions")
+def create_psychometric_question(
+    question: PsychometricQuestionCreate,
+    user: dict = Depends(require_roles("teacher"))
+):
+    # Validate that the correct answer index exists
+    if question.correct_option_index >= len(question.options):
+        raise HTTPException(
+            status_code=400,
+            detail="Correct option index is invalid"
+        )
+
+    # Prepare question document
+    question_data = {
+        "question": question.question,
+        "dimension": question.dimension,
+        "difficulty": question.difficulty,
+        "options": question.options,
+        "correct_option_index": question.correct_option_index,
+        "explanation": question.explanation,
+        "created_by": user["email"],
+        "created_at": datetime.now(timezone.utc),
+        "is_active": True
+    }
+
+    # Save question in MongoDB
+    result = psychometric_questions_collection.insert_one(
+        question_data
+    )
+
+    return {
+        "message": "Psychometric question created successfully",
+        "question_id": str(result.inserted_id),
+        "dimension": question.dimension,
+        "difficulty": question.difficulty
+    }
+
+
+# ----------------------------------
+# GET PSYCHOMETRIC QUESTIONS
+# ----------------------------------
+
+@app.get("/psychometric/questions")
+def get_psychometric_questions(
+    dimension: str | None = None,
+    user: dict = Depends(require_roles("student"))
+):
+    query = {"is_active": True}
+
+    if dimension:
+        allowed_dimensions = [
+            "logical_reasoning",
+            "numerical_ability",
+            "verbal_reasoning",
+            "abstract_reasoning",
+            "problem_solving"
+        ]
+
+        if dimension not in allowed_dimensions:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid psychometric dimension"
+            )
+
+        query["dimension"] = dimension
+
+    questions = list(
+        psychometric_questions_collection.find(
+            query,
+            {
+                "_id": 1,
+                "question": 1,
+                "dimension": 1,
+                "difficulty": 1,
+                "options": 1
+            }
+        )
+    )
+
+    return [
+        {
+            "id": str(question["_id"]),
+            "question": question["question"],
+            "dimension": question["dimension"],
+            "difficulty": question["difficulty"],
+            "options": question["options"]
+        }
+        for question in questions
+    ]
