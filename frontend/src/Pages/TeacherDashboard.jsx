@@ -1,352 +1,529 @@
-
-import React, { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import "./TeacherDashboard.css";
+import Logo from "../components/Logo";
+import {
+  IconLayoutDashboard,
+  IconUsers,
+  IconBookOpen,
+  IconBarChart,
+  IconClipboardCheck,
+  IconTrendingUp,
+  IconLogOut,
+  IconMenu,
+  IconX,
+  IconSearch,
+  IconAlertCircle,
+  IconRefresh,
+  IconSparkles,
+  IconArrowRight,
+} from "../components/Icons";
+import "../styles/dashboard.css";
+
+function getInitials(name = "User") {
+  return (
+    name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() || "")
+      .join("") || "U"
+  );
+}
 
 function TeacherDashboard() {
-    const navigate = useNavigate();
+  const navigate = useNavigate();
 
-    const [dashboardData, setDashboardData] = useState(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState("");
+  const [dashboardData, setDashboardData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
 
-    const teacherName = localStorage.getItem("name") || "Teacher";
+  const teacherName = localStorage.getItem("name") || "Teacher";
+  const initials = getInitials(teacherName);
 
-    useEffect(() => {
-        const fetchTeacherDashboard = async () => {
-            const token = localStorage.getItem("access_token");
-            const role = localStorage.getItem("role");
+  useEffect(() => {
+    const fetchTeacherDashboard = async () => {
+      const token = localStorage.getItem("access_token");
+      const role = localStorage.getItem("role");
 
-            if (!token || role !== "teacher") {
-                navigate("/login");
-                return;
-            }
-
-            try {
-                const response = await fetch(
-                    "http://127.0.0.1:8000/teacher/dashboard",
-                    {
-                        method: "GET",
-                        headers: {
-                            Authorization: `Bearer ${token}`
-                        }
-                    }
-                );
-
-                if (response.status === 401 || response.status === 403) {
-                    localStorage.removeItem("access_token");
-                    localStorage.removeItem("role");
-                    localStorage.removeItem("email");
-                    localStorage.removeItem("name");
-                    navigate("/login");
-                    return;
-                }
-
-                const data = await response.json();
-
-                if (!response.ok) {
-                    throw new Error(
-                        data.detail || "Unable to load teacher dashboard"
-                    );
-                }
-
-                setDashboardData(data);
-
-            } catch (err) {
-                console.error("Teacher dashboard error:", err);
-                setError(err.message || "Something went wrong.");
-            } finally {
-                setLoading(false);
-            }
-        };
-
-        fetchTeacherDashboard();
-    }, [navigate]);
-
-    const handleLogout = () => {
-        localStorage.removeItem("access_token");
-        localStorage.removeItem("role");
-        localStorage.removeItem("email");
-        localStorage.removeItem("name");
+      if (!token || role !== "teacher") {
         navigate("/login");
+        return;
+      }
+
+      try {
+        const response = await fetch(
+          "http://127.0.0.1:8000/teacher/dashboard",
+          {
+            method: "GET",
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          }
+        );
+
+        if (response.status === 401 || response.status === 403) {
+          localStorage.removeItem("access_token");
+          localStorage.removeItem("role");
+          localStorage.removeItem("email");
+          localStorage.removeItem("name");
+          navigate("/login");
+          return;
+        }
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.detail || "Unable to load teacher dashboard");
+        }
+
+        setDashboardData(data);
+      } catch (err) {
+        console.error("Teacher dashboard error:", err);
+        setError(err.message || "Something went wrong.");
+      } finally {
+        setLoading(false);
+      }
     };
 
-    if (loading) {
-        return (
-            <div className="dashboard-message">
-                Loading Teacher Dashboard...
-            </div>
-        );
-    }
+    fetchTeacherDashboard();
+  }, [navigate]);
 
-    if (error) {
-        return (
-            <div className="dashboard-message">
-                <h2>Unable to load dashboard</h2>
-                <p>{error}</p>
-                <button onClick={() => window.location.reload()}>
-                    Try Again
-                </button>
-            </div>
-        );
-    }
+  const handleLogout = () => {
+    localStorage.removeItem("access_token");
+    localStorage.removeItem("role");
+    localStorage.removeItem("email");
+    localStorage.removeItem("name");
+    navigate("/login");
+  };
 
-    if (!dashboardData) {
-        return (
-            <div className="dashboard-message">
-                No dashboard data found.
-            </div>
-        );
-    }
+  const students = useMemo(() => dashboardData?.students || [], [dashboardData]);
 
-    const students = dashboardData.students || [];
+  const filteredStudents = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return students.filter((student) => {
+      const matchesQuery =
+        !q ||
+        (student.name || "").toLowerCase().includes(q) ||
+        (student.email || "").toLowerCase().includes(q);
+      const matchesStatus =
+        statusFilter === "all" || student.status === statusFilter;
+      return matchesQuery && matchesStatus;
+    });
+  }, [students, searchQuery, statusFilter]);
 
+  if (loading) {
     return (
-        <div className="teacher-dashboard">
-
-            {/* SIDEBAR */}
-            <aside className="teacher-sidebar">
-
-                <h2 className="teacher-logo">
-                    Personalised Learner
-                </h2>
-
-                <nav>
-                    <a href="#overview" className="active">
-                        Dashboard
-                    </a>
-
-                    <a href="#students">
-                        My Students
-                    </a>
-
-                    <a href="#subjects">
-                        My Subjects
-                    </a>
-
-                    <a href="#performance">
-                        Performance
-                    </a>
-                </nav>
-
-                <button
-                    className="teacher-logout"
-                    onClick={handleLogout}
-                >
-                    Logout
-                </button>
-
-            </aside>
-
-            {/* MAIN CONTENT */}
-            <main className="teacher-main">
-
-                {/* TOPBAR */}
-                <header className="teacher-topbar">
-
-                    <div>
-                        <h2>Teacher Dashboard</h2>
-                        <p>
-                            Manage your students and learning activities
-                        </p>
-                    </div>
-
-                    <div className="teacher-profile">
-                        {teacherName}
-                    </div>
-
-                </header>
-
-                {/* WELCOME */}
-                <section
-                    className="teacher-welcome"
-                    id="overview"
-                >
-                    <h1>
-                        Welcome back, {teacherName}! 👋
-                    </h1>
-
-                    <p>
-                        Monitor student progress and help them achieve
-                        their learning goals.
-                    </p>
-                </section>
-
-                {/* STATISTICS */}
-                <section className="teacher-stats">
-
-                    <div className="teacher-stat-card">
-                        <h3>Total Students</h3>
-                        <h1>
-                            {dashboardData.total_students ?? 0}
-                        </h1>
-                        <p>Registered students</p>
-                    </div>
-
-                    <div className="teacher-stat-card">
-                        <h3>Total Subjects</h3>
-                        <h1>
-                            {dashboardData.total_subjects ?? 0}
-                        </h1>
-                        <p>Subjects in learning records</p>
-                    </div>
-
-                    <div className="teacher-stat-card">
-                        <h3>Average Progress</h3>
-                        <h1>
-                            {dashboardData.average_progress ?? 0}%
-                        </h1>
-                        <p>Average student progress</p>
-                    </div>
-
-                    <div className="teacher-stat-card">
-                        <h3>Pending Reviews</h3>
-                        <h1>
-                            {dashboardData.pending_reviews ?? 0}
-                        </h1>
-                        <p>Assessments to review</p>
-                    </div>
-
-                </section>
-
-                {/* STUDENT PERFORMANCE */}
-                <section
-                    className="teacher-section"
-                    id="students"
-                >
-
-                    <div className="teacher-section-heading">
-                        <h2>Student Performance</h2>
-                        <span>Live database data</span>
-                    </div>
-
-                    <div className="teacher-table-wrapper">
-
-                        <table className="teacher-table">
-
-                            <thead>
-                                <tr>
-                                    <th>Student Name</th>
-                                    <th>Email</th>
-                                    <th>Progress</th>
-                                    <th>Status</th>
-                                </tr>
-                            </thead>
-
-                            <tbody>
-
-                                {students.length > 0 ? (
-                                    students.map((student, index) => (
-
-                                        <tr key={student.email || index}>
-
-                                            <td>{student.name}</td>
-
-                                            <td>{student.email}</td>
-
-                                            <td>
-                                                <div className="teacher-progress">
-
-                                                    <div className="teacher-progress-bar">
-                                                        <div
-                                                            className="teacher-progress-fill"
-                                                            style={{
-                                                                width: `${student.progress}%`
-                                                            }}
-                                                        />
-                                                    </div>
-
-                                                    <span>
-                                                        {student.progress}%
-                                                    </span>
-
-                                                </div>
-                                            </td>
-
-                                            <td>
-                                                <span className={
-                                                    student.status === "Active"
-                                                        ? "status-active"
-                                                        : "status-warning"
-                                                }>
-                                                    {student.status}
-                                                </span>
-                                            </td>
-
-                                        </tr>
-
-                                    ))
-                                ) : (
-                                    <tr>
-                                        <td colSpan="4">
-                                            No registered students found.
-                                        </td>
-                                    </tr>
-                                )}
-
-                            </tbody>
-
-                        </table>
-
-                    </div>
-
-                </section>
-
-                {/* SUBJECTS */}
-                <section
-                    className="teacher-section"
-                    id="subjects"
-                >
-                    <h2>My Subjects</h2>
-
-                    <div className="teacher-subjects">
-
-                        <div className="teacher-subject-card">
-                            <h3>Total Managed Subjects</h3>
-                            <p>
-                                {dashboardData.total_subjects ?? 0} subjects
-                                found in student learning records.
-                            </p>
-                        </div>
-
-                    </div>
-
-                </section>
-
-                {/* PERFORMANCE OVERVIEW */}
-                <section
-                    className="teacher-section"
-                    id="performance"
-                >
-                    <h2>Performance Overview</h2>
-
-                    <div className="teacher-overview-card">
-
-                        <h3>Student Learning Progress</h3>
-
-                        <p>
-                            Your students have an average learning
-                            progress of{" "}
-                            <strong>
-                                {dashboardData.average_progress ?? 0}%
-                            </strong>.
-                        </p>
-
-                        <p>
-                            Total registered students:{" "}
-                            <strong>
-                                {dashboardData.total_students ?? 0}
-                            </strong>
-                        </p>
-
-                    </div>
-
-                </section>
-
-            </main>
-
+      <div className="db-state-screen">
+        <div className="db-state-card">
+          <div className="spinner-lg" />
+          <h2>Loading Teacher Dashboard</h2>
+          <p>Gathering student progress and cohort insights...</p>
         </div>
+      </div>
     );
+  }
+
+  if (error) {
+    return (
+      <div className="db-state-screen">
+        <div className="db-state-card">
+          <div className="db-empty-icon">
+            <IconAlertCircle size={24} />
+          </div>
+          <h2>Unable to load dashboard</h2>
+          <p>{error}</p>
+          <div className="db-state-actions">
+            <button
+              className="db-btn db-btn--primary"
+              onClick={() => window.location.reload()}
+            >
+              <IconRefresh size={15} />
+              Try Again
+            </button>
+            <button className="db-btn db-btn--secondary" onClick={handleLogout}>
+              <IconLogOut size={15} />
+              Sign out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!dashboardData) {
+    return (
+      <div className="db-state-screen">
+        <div className="db-state-card">
+          <div className="db-empty-icon">
+            <IconUsers size={24} />
+          </div>
+          <h2>No dashboard data found</h2>
+          <p>Please try signing in again.</p>
+          <button className="db-btn db-btn--secondary" onClick={handleLogout}>
+            Back to Sign in
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const avgProgress = dashboardData.average_progress ?? 0;
+
+  return (
+    <div className="db-shell">
+      <div
+        className={`db-overlay ${sidebarOpen ? "open" : ""}`}
+        onClick={() => setSidebarOpen(false)}
+      />
+
+      {/* Sidebar */}
+      <aside className={`db-sidebar ${sidebarOpen ? "open" : ""}`}>
+        <div className="db-sidebar-top">
+          <Logo light size="sm" />
+          <button
+            className="db-sidebar-close"
+            onClick={() => setSidebarOpen(false)}
+            aria-label="Close navigation"
+          >
+            <IconX size={18} />
+          </button>
+        </div>
+
+        <p className="db-nav-label">Instructor</p>
+        <nav className="db-nav">
+          <a
+            href="#overview"
+            className="db-nav-link active"
+            onClick={() => setSidebarOpen(false)}
+          >
+            <IconLayoutDashboard size={18} />
+            Dashboard
+          </a>
+          <a
+            href="#students"
+            className="db-nav-link"
+            onClick={() => setSidebarOpen(false)}
+          >
+            <IconUsers size={18} />
+            My Students
+          </a>
+          <a
+            href="#subjects"
+            className="db-nav-link"
+            onClick={() => setSidebarOpen(false)}
+          >
+            <IconBookOpen size={18} />
+            My Subjects
+          </a>
+          <a
+            href="#performance"
+            className="db-nav-link"
+            onClick={() => setSidebarOpen(false)}
+          >
+            <IconBarChart size={18} />
+            Performance
+          </a>
+        </nav>
+
+        <div className="db-sidebar-footer">
+          <div className="db-user-chip">
+            <div className="db-user-avatar">{initials}</div>
+            <div className="db-user-meta">
+              <div className="db-user-name">{teacherName}</div>
+              <div className="db-user-role">Teacher Account</div>
+            </div>
+          </div>
+
+          <button className="db-logout-btn" onClick={handleLogout}>
+            <IconLogOut size={16} />
+            Sign out
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <div className="db-main">
+        <header className="db-topbar">
+          <div className="db-topbar-left">
+            <button
+              className="db-menu-btn"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Open navigation"
+            >
+              <IconMenu size={19} />
+            </button>
+            <div>
+              <h2 className="db-topbar-title">Teacher Dashboard</h2>
+              <p className="db-topbar-sub">
+                Monitor student mastery and learning outcomes
+              </p>
+            </div>
+          </div>
+
+          <div className="db-topbar-right">
+            <span className="db-role-pill">Teacher Portal</span>
+            <div className="db-topbar-avatar" title={teacherName}>
+              {initials}
+            </div>
+          </div>
+        </header>
+
+        <main className="db-content">
+          {/* Welcome Hero */}
+          <section className="db-hero" id="overview">
+            <div className="db-hero-body">
+              <span className="db-hero-eyebrow">
+                <IconSparkles size={13} />
+                Instructor Analytics
+              </span>
+              <h1>Welcome back, {teacherName}</h1>
+              <p>
+                Review live student progress across subjects and quickly spot
+                learners who could benefit from extra guidance.
+              </p>
+            </div>
+            <a href="#students" className="db-hero-action">
+              Inspect Students
+              <IconArrowRight size={16} />
+            </a>
+          </section>
+
+          {/* KPI Stats */}
+          <section className="db-stats-grid" aria-label="Instructor statistics">
+            <div className="db-stat-card">
+              <div className="db-stat-head">
+                <span className="db-stat-label">Total Students</span>
+                <div className="db-stat-icon db-stat-icon--indigo">
+                  <IconUsers size={19} />
+                </div>
+              </div>
+              <div className="db-stat-value">
+                {dashboardData.total_students ?? 0}
+              </div>
+              <div className="db-stat-foot">Registered students</div>
+            </div>
+
+            <div className="db-stat-card">
+              <div className="db-stat-head">
+                <span className="db-stat-label">Total Subjects</span>
+                <div className="db-stat-icon db-stat-icon--cyan">
+                  <IconBookOpen size={19} />
+                </div>
+              </div>
+              <div className="db-stat-value">
+                {dashboardData.total_subjects ?? 0}
+              </div>
+              <div className="db-stat-foot">Subjects in learning records</div>
+            </div>
+
+            <div className="db-stat-card">
+              <div className="db-stat-head">
+                <span className="db-stat-label">Average Progress</span>
+                <div className="db-stat-icon db-stat-icon--emerald">
+                  <IconTrendingUp size={19} />
+                </div>
+              </div>
+              <div className="db-stat-value">{avgProgress}%</div>
+              <div className="db-stat-foot">Average cohort mastery</div>
+            </div>
+
+            <div className="db-stat-card">
+              <div className="db-stat-head">
+                <span className="db-stat-label">Pending Reviews</span>
+                <div className="db-stat-icon db-stat-icon--amber">
+                  <IconClipboardCheck size={19} />
+                </div>
+              </div>
+              <div className="db-stat-value">
+                {dashboardData.pending_reviews ?? 0}
+              </div>
+              <div className="db-stat-foot">Assessments awaiting review</div>
+            </div>
+          </section>
+
+          {/* Student Performance Table */}
+          <section className="db-section" id="students">
+            <div className="db-section-header">
+              <div>
+                <h2 className="db-section-title">Student Performance</h2>
+                <p className="db-section-sub">
+                  Search and filter students by learning status
+                </p>
+              </div>
+              <span className="db-live-badge">
+                <span className="db-live-dot" />
+                Live database data
+              </span>
+            </div>
+
+            <div className="db-panel">
+              <div className="db-toolbar">
+                <div className="db-search-box">
+                  <span className="db-search-icon">
+                    <IconSearch size={15} />
+                  </span>
+                  <input
+                    type="text"
+                    className="db-search-input"
+                    placeholder="Search students by name or email..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                  />
+                </div>
+
+                <div className="db-filter-group">
+                  {["all", "Active", "Needs Attention"].map((status) => (
+                    <button
+                      key={status}
+                      type="button"
+                      className={`db-filter-btn ${
+                        statusFilter === status ? "active" : ""
+                      }`}
+                      onClick={() => setStatusFilter(status)}
+                    >
+                      {status === "all" ? "All" : status}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="db-table-wrap">
+                <table className="db-table">
+                  <thead>
+                    <tr>
+                      <th>Student</th>
+                      <th>Email</th>
+                      <th>Progress</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredStudents.length > 0 ? (
+                      filteredStudents.map((student, index) => {
+                        const pct = student.progress ?? 0;
+                        const isActive = student.status === "Active";
+                        return (
+                          <tr key={student.email || index}>
+                            <td>
+                              <div className="db-person-cell">
+                                <div className="db-avatar-sm">
+                                  {getInitials(student.name)}
+                                </div>
+                                <span className="db-person-name">
+                                  {student.name}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="db-email-cell">{student.email}</td>
+                            <td>
+                              <div className="db-table-progress">
+                                <div className="db-progress-track">
+                                  <div
+                                    className={`db-progress-fill ${
+                                      isActive
+                                        ? "db-progress-fill--emerald"
+                                        : "db-progress-fill--amber"
+                                    }`}
+                                    style={{
+                                      width: `${Math.min(100, Math.max(0, pct))}%`,
+                                    }}
+                                  />
+                                </div>
+                                <span>{pct}%</span>
+                              </div>
+                            </td>
+                            <td>
+                              <span
+                                className={`db-badge ${
+                                  isActive
+                                    ? "db-badge--success"
+                                    : "db-badge--warning"
+                                }`}
+                              >
+                                <span className="db-badge-dot" />
+                                {student.status}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    ) : (
+                      <tr>
+                        <td colSpan="4">
+                          <div className="db-empty">
+                            <div className="db-empty-icon">
+                              <IconUsers size={22} />
+                            </div>
+                            <h3>No matching students</h3>
+                            <p>
+                              {students.length === 0
+                                ? "No registered students found yet."
+                                : "Try adjusting your search query or status filter."}
+                            </p>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          {/* Subjects & Performance Summary */}
+          <section className="db-grid-2">
+            <div className="db-card" id="subjects">
+              <div className="db-subject-top">
+                <div>
+                  <h3 className="db-subject-title">Managed Subjects</h3>
+                  <p className="db-subject-meta">
+                    Active curriculum snapshot
+                  </p>
+                </div>
+                <div className="db-stat-icon db-stat-icon--indigo">
+                  <IconBookOpen size={19} />
+                </div>
+              </div>
+              <p className="db-rec-text">
+                <strong>{dashboardData.total_subjects ?? 0}</strong> subjects
+                are currently tracked across student learning records.
+              </p>
+            </div>
+
+            <div className="db-card" id="performance">
+              <div className="db-subject-top">
+                <div>
+                  <h3 className="db-subject-title">Cohort Mastery Overview</h3>
+                  <p className="db-subject-meta">
+                    Across {dashboardData.total_students ?? 0} registered
+                    students
+                  </p>
+                </div>
+                <div className="db-stat-icon db-stat-icon--emerald">
+                  <IconBarChart size={19} />
+                </div>
+              </div>
+              <div className="db-progress-row">
+                <span>Average student progress</span>
+                <strong>{avgProgress}%</strong>
+              </div>
+              <div className="db-progress-track">
+                <div
+                  className="db-progress-fill"
+                  style={{
+                    width: `${Math.min(100, Math.max(0, avgProgress))}%`,
+                  }}
+                />
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+  );
 }
 
 export default TeacherDashboard;

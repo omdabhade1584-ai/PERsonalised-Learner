@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 function Dashboard() {
   const [user, setUser] = useState(null);
@@ -45,7 +45,7 @@ function Dashboard() {
 
         const data = await response.json();
         setUser(data.user);
-      } catch (error) {
+      } catch {
         setError("Cannot connect to the backend. Please try again.");
       } finally {
         setLoading(false);

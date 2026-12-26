@@ -1,18 +1,39 @@
-from database import student_learning_collection
-from fastapi import FastAPI, HTTPException, Depends
-from auth import require_roles
-from fastapi.middleware.cors import CORSMiddleware
+import os
+
 from datetime import datetime, timezone
-from models import UserLogin
-from auth import verify_password, create_access_token
+from dotenv import load_dotenv
 
-from database import users_collection
-from models import UserRegister
-from auth import hash_password
+from fastapi import FastAPI, HTTPException, Depends
+from fastapi.middleware.cors import CORSMiddleware
 
-from database import psychometric_questions_collection
-from models import PsychometricQuestionCreate
+from google.oauth2 import id_token
+from google.auth.transport import requests as google_requests
+
 from bson import ObjectId
+
+from auth import (
+    require_roles,
+    verify_password,
+    create_access_token,
+    hash_password
+)
+
+from database import (
+    users_collection,
+    student_learning_collection,
+    psychometric_questions_collection
+)
+
+from models import (
+    UserLogin,
+    UserRegister,
+    GoogleAuthRequest,
+    PsychometricQuestionCreate
+)
+
+load_dotenv()
+
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
 
 app = FastAPI(title="Personalised Learner API")
 
@@ -85,9 +106,16 @@ def login_user(user: UserLogin):
         )
 
     # Verify password
+    stored_password = existing_user.get("password")
+    if not stored_password:
+        raise HTTPException(
+            status_code=400,
+            detail="This account uses Google Sign-In. Please click Continue with Google."
+        )
+
     if not verify_password(
         user.password,
-        existing_user["password"]
+        stored_password
     ):
         raise HTTPException(
             status_code=401,
@@ -107,6 +135,71 @@ def login_user(user: UserLogin):
         "name": existing_user["name"],
         "email": existing_user["email"],
         "role": existing_user["role"]
+    }
+
+
+@app.post("/auth/google")
+def google_auth(payload: GoogleAuthRequest):
+    if not GOOGLE_CLIENT_ID:
+        raise HTTPException(
+            status_code=503,
+            detail="Google Sign-In is not configured on the server yet. Set GOOGLE_CLIENT_ID in backend/.env."
+        )
+
+    try:
+        idinfo = id_token.verify_oauth2_token(
+            payload.credential,
+            google_requests.Request(),
+            GOOGLE_CLIENT_ID
+        )
+    except ValueError:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired Google credential"
+        )
+
+    email = idinfo.get("email")
+    email_verified = idinfo.get("email_verified", False)
+
+    if not email or not email_verified:
+        raise HTTPException(
+            status_code=400,
+            detail="Google account email is not verified"
+        )
+
+    existing_user = users_collection.find_one({"email": email})
+
+    if existing_user:
+        user_role = existing_user["role"]
+        user_name = existing_user.get("name", email.split("@")[0])
+    else:
+        if payload.role == "admin":
+            raise HTTPException(
+                status_code=403,
+                detail="Admin accounts cannot be created via Google Sign-In"
+            )
+
+        user_role = payload.role
+        user_name = idinfo.get("name") or email.split("@")[0]
+
+        users_collection.insert_one({
+            "name": user_name,
+            "email": email,
+            "password": None,
+            "role": user_role,
+            "auth_provider": "google",
+            "created_at": datetime.now(timezone.utc)
+        })
+
+    access_token = create_access_token(email, user_role)
+
+    return {
+        "message": "Google login successful",
+        "access_token": access_token,
+        "token_type": "bearer",
+        "name": user_name,
+        "email": email,
+        "role": user_role
     }
 
 # Student Dashboard
@@ -197,9 +290,37 @@ def teacher_dashboard(
 def admin_dashboard(
     user: dict = Depends(require_roles())
 ):
+    # Fetch registered users without passwords
+    users = list(
+        users_collection.find(
+            {},
+            {
+                "_id": 0,
+                "name": 1,
+                "email": 1,
+                "role": 1
+            }
+        )
+    )
+
+    # Count accounts by role
+    total_users = len(users)
+
+    total_students = sum(
+        1 for u in users if u.get("role") == "student"
+    )
+
+    total_teachers = sum(
+        1 for u in users if u.get("role") == "teacher"
+    )
+
     return {
-        "message": "Welcome to Admin Dashboard",
-        "user": user
+        "message": "Admin Dashboard Data",
+        "admin": user,
+        "total_users": total_users,
+        "total_students": total_students,
+        "total_teachers": total_teachers,
+        "users": users
     }
 
 # Student Learning Data

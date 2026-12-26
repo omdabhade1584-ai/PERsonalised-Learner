@@ -1,6 +1,6 @@
-
 from pydantic import BaseModel, EmailStr, Field
 from typing import Literal
+
 
 
 class UserRegister(BaseModel):
@@ -21,13 +21,9 @@ class UserResponse(BaseModel):
     role: str
 
 
-
 # -------------------------------
 # PSYCHOMETRIC ASSESSMENT MODELS
 # -------------------------------
-
-from typing import Literal
-
 
 PsychometricDimension = Literal[
     "logical_reasoning",
@@ -46,22 +42,11 @@ QuestionDifficulty = Literal[
 
 class PsychometricQuestionCreate(BaseModel):
     question: str = Field(min_length=5, max_length=1000)
-
     dimension: PsychometricDimension
-
     difficulty: QuestionDifficulty
-
-    options: list[str] = Field(
-        min_length=2,
-        max_length=6
-    )
-
+    options: list[str] = Field(min_length=2, max_length=6)
     correct_option_index: int = Field(ge=0, le=5)
-
-    explanation: str = Field(
-        min_length=1,
-        max_length=1000
-    )
+    explanation: str = Field(min_length=1, max_length=1000)
 
 
 class PsychometricQuestionPublic(BaseModel):
@@ -71,9 +56,19 @@ class PsychometricQuestionPublic(BaseModel):
     difficulty: QuestionDifficulty
     options: list[str]
 
+
 # -------------------------------
 # PSYCHOMETRIC ASSESSMENT ATTEMPT
 # -------------------------------
 
 class PsychometricAttemptCreate(BaseModel):
     duration_minutes: int = Field(default=60, ge=1, le=120)
+
+
+# -------------------------------
+# GOOGLE AUTHENTICATION MODEL
+# -------------------------------
+
+class GoogleAuthRequest(BaseModel):
+    credential: str
+    role: Literal["student", "teacher", "admin"] = "student"
