@@ -72,3 +72,16 @@ class PsychometricAttemptCreate(BaseModel):
 class GoogleAuthRequest(BaseModel):
     credential: str
     role: Literal["student", "teacher", "admin"] = "student"
+
+# -------------------------------
+# PSYCHOMETRIC ANSWER SUBMISSION
+# -------------------------------
+
+class PsychometricAnswer(BaseModel):
+    question_id: str
+    selected_option_index: int = Field(ge=0, le=3)
+
+
+class PsychometricAnswerSubmission(BaseModel):
+    attempt_id: str
+    answers: list[PsychometricAnswer]

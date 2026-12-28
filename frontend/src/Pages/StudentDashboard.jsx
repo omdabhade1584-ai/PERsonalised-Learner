@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import Logo from "../components/Logo";
 import {
   IconLayoutDashboard,
@@ -16,8 +16,15 @@ import {
   IconArrowRight,
   IconAlertCircle,
   IconRefresh,
+  IconBrain,
 } from "../components/Icons";
+import {
+  clearAuthSession,
+  formatSubmittedDate,
+  getPsychometricHistory,
+} from "../utils/psychometricApi";
 import "../styles/dashboard.css";
+import "./PsychometricAssessment.css";
 
 function getInitials(name = "Student") {
   return name
@@ -42,6 +49,8 @@ function StudentDashboard() {
   const navigate = useNavigate();
 
   const [learningData, setLearningData] = useState(null);
+  const [assessmentHistory, setAssessmentHistory] = useState([]);
+  const [historyError, setHistoryError] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -50,7 +59,9 @@ function StudentDashboard() {
   const initials = getInitials(studentName);
 
   useEffect(() => {
-    const fetchLearningData = async () => {
+    let active = true;
+
+    const fetchDashboardData = async () => {
       const token = localStorage.getItem("access_token");
       const role = localStorage.getItem("role");
 
@@ -71,37 +82,73 @@ function StudentDashboard() {
         );
 
         if (response.status === 401 || response.status === 403) {
-          localStorage.removeItem("access_token");
-          localStorage.removeItem("role");
-          localStorage.removeItem("email");
-          localStorage.removeItem("name");
+          clearAuthSession();
           navigate("/login");
           return;
         }
 
-        const data = await response.json();
+        if (response.status === 404) {
+          // Newly registered students may not have a learning record yet
+          if (active) {
+            setLearningData({
+              total_subjects: 0,
+              completed_topics: 0,
+              learning_hours: 0,
+              overall_progress: 0,
+              subjects: [],
+              recommendations: [],
+            });
+          }
+        } else {
+          const data = await response.json();
 
-        if (!response.ok) {
-          throw new Error(data.detail || "Unable to load dashboard data");
+          if (!response.ok) {
+            throw new Error(data.detail || "Unable to load dashboard data");
+          }
+
+          if (active) {
+            setLearningData(data);
+          }
         }
 
-        setLearningData(data);
+        try {
+          const historyData = await getPsychometricHistory();
+          if (active) {
+            setAssessmentHistory(historyData?.history || []);
+            setHistoryError("");
+          }
+        } catch (histErr) {
+          if (!active) return;
+          if (histErr.status === 401 || histErr.status === 403) {
+            clearAuthSession();
+            navigate("/login");
+            return;
+          }
+          setHistoryError(
+            histErr.message || "Unable to load past assessment results."
+          );
+        }
       } catch (err) {
         console.error("Dashboard error:", err);
-        setError(err.message || "Something went wrong.");
+        if (active) {
+          setError(err.message || "Something went wrong.");
+        }
       } finally {
-        setLoading(false);
+        if (active) {
+          setLoading(false);
+        }
       }
     };
 
-    fetchLearningData();
+    fetchDashboardData();
+
+    return () => {
+      active = false;
+    };
   }, [navigate]);
 
   const handleLogout = () => {
-    localStorage.removeItem("access_token");
-    localStorage.removeItem("role");
-    localStorage.removeItem("email");
-    localStorage.removeItem("name");
+    clearAuthSession();
     navigate("/login");
   };
 
@@ -448,28 +495,150 @@ function StudentDashboard() {
             )}
           </section>
 
-          {/* Assessments Placeholder */}
+          {/* Psychometric Assessments */}
           <section className="db-section" id="assessment">
             <div className="db-section-header">
               <div>
-                <h2 className="db-section-title">Adaptive Assessments</h2>
+                <h2 className="db-section-title">Psychometric Assessment</h2>
                 <p className="db-section-sub">
-                  Dynamic quizzes tailored to your knowledge level
+                  Evaluate your reasoning across logical, numerical, verbal,
+                  abstract, and problem-solving dimensions
                 </p>
+              </div>
+              <Link
+                to="/psychometric-assessment"
+                className="db-btn db-btn--primary"
+                style={{ textDecoration: "none" }}
+              >
+                Start Assessment
+                <IconArrowRight size={15} />
+              </Link>
+            </div>
+
+            <div className="db-card">
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "16px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "14px",
+                  }}
+                >
+                  <div className="db-stat-icon db-stat-icon--indigo">
+                    <IconBrain size={21} />
+                  </div>
+                  <div>
+                    <h3 className="db-subject-title">
+                      Aptitude & Reasoning Assessment
+                    </h3>
+                    <p className="db-subject-meta">
+                      Timed multiple-choice test with shuffled questions and
+                      dimension-wise scoring
+                    </p>
+                  </div>
+                </div>
+                <span className="db-badge db-badge--indigo">
+                  <span className="db-badge-dot" />
+                  5 Dimensions
+                </span>
               </div>
             </div>
 
             <div className="db-panel">
-              <div className="db-empty">
-                <div className="db-empty-icon">
-                  <IconClipboardCheck size={22} />
+              <div className="db-toolbar">
+                <div>
+                  <h3 style={{ fontSize: "15px", fontWeight: 700 }}>
+                    Saved Assessment Results
+                  </h3>
+                  <p style={{ fontSize: "12.5px", color: "var(--slate-500)" }}>
+                    {assessmentHistory.length}{" "}
+                    {assessmentHistory.length === 1 ? "attempt" : "attempts"}{" "}
+                    recorded
+                  </p>
                 </div>
-                <h3>No upcoming assessments</h3>
-                <p>
-                  Your adaptive quizzes with easy, medium, and hard difficulty
-                  levels will appear here when assigned.
-                </p>
               </div>
+
+              {historyError ? (
+                <div className="db-empty">
+                  <div className="db-empty-icon">
+                    <IconAlertCircle size={22} />
+                  </div>
+                  <h3>Couldn’t load past results</h3>
+                  <p>{historyError}</p>
+                </div>
+              ) : assessmentHistory.length > 0 ? (
+                <div className="db-table-wrap">
+                  <table className="db-table">
+                    <thead>
+                      <tr>
+                        <th>Date Submitted</th>
+                        <th>Score</th>
+                        <th>Answered</th>
+                        <th>Unanswered</th>
+                        <th>Performance</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {assessmentHistory.map((item) => {
+                        const pct = Number(item.percentage ?? 0);
+                        const tone = getProgressTone(pct);
+                        return (
+                          <tr key={item.attempt_id}>
+                            <td>{formatSubmittedDate(item.submitted_at)}</td>
+                            <td>
+                              <strong>
+                                {item.correct}/{item.total_questions}
+                              </strong>{" "}
+                              ({pct}%)
+                            </td>
+                            <td>{item.answered}</td>
+                            <td>{item.unanswered}</td>
+                            <td>
+                              <span className={`db-badge ${tone.badge}`}>
+                                <span className="db-badge-dot" />
+                                {pct >= 75
+                                  ? "Strong"
+                                  : pct >= 40
+                                  ? "Developing"
+                                  : "Needs Practice"}
+                              </span>
+                            </td>
+                            <td>
+                              <Link
+                                to={`/psychometric-result/${item.attempt_id}`}
+                                className="psy-history-link"
+                              >
+                                View Result
+                                <IconArrowRight size={13} />
+                              </Link>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="db-empty">
+                  <div className="db-empty-icon">
+                    <IconClipboardCheck size={22} />
+                  </div>
+                  <h3>No completed assessments yet</h3>
+                  <p>
+                    Click <strong>Start Assessment</strong> above to take your
+                    first psychometric assessment and view your results here.
+                  </p>
+                </div>
+              )}
             </div>
           </section>
         </main>

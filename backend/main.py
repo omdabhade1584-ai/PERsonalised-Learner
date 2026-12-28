@@ -1,6 +1,6 @@
 import os
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
 
 from fastapi import FastAPI, HTTPException, Depends
@@ -30,6 +30,11 @@ from models import (
     GoogleAuthRequest,
     PsychometricQuestionCreate
 )
+from database import psychometric_attempts_collection
+from models import PsychometricAttemptCreate
+import random
+from database import psychometric_results_collection
+from models import PsychometricAnswerSubmission
 
 load_dotenv()
 
@@ -435,3 +440,368 @@ def get_psychometric_questions(
         }
         for question in questions
     ]
+
+
+# ----------------------------------
+# START PSYCHOMETRIC ASSESSMENT
+# ----------------------------------
+
+@app.post("/psychometric/assessment/start", status_code=201)
+def start_psychometric_assessment(
+    attempt: PsychometricAttemptCreate,
+    user: dict = Depends(require_roles("student"))
+):
+    # Fetch all active questions
+    questions = list(
+        psychometric_questions_collection.find(
+            {"is_active": True}
+        )
+    )
+
+    if not questions:
+        raise HTTPException(
+            status_code=400,
+            detail="No active psychometric questions available"
+        )
+
+    # Shuffle questions for this attempt
+    random.shuffle(questions)
+
+    # Set assessment timing
+    started_at = datetime.now(timezone.utc)
+    expires_at = started_at + timedelta(
+        minutes=attempt.duration_minutes
+    )
+
+    # Store question IDs and attempt details
+    attempt_data = {
+        "student_email": user["email"],
+        "question_ids": [
+            question["_id"] for question in questions
+        ],
+        "responses": [],
+        "total_questions": len(questions),
+        "duration_minutes": attempt.duration_minutes,
+        "started_at": started_at,
+        "expires_at": expires_at,
+        "submitted_at": None,
+        "status": "in_progress"
+    }
+
+    # Save attempt in MongoDB
+    result = psychometric_attempts_collection.insert_one(
+        attempt_data
+    )
+
+    # Prepare questions without answer keys
+    public_questions = [
+        {
+            "id": str(question["_id"]),
+            "question": question["question"],
+            "dimension": question["dimension"],
+            "difficulty": question["difficulty"],
+            "options": question["options"]
+        }
+        for question in questions
+    ]
+
+    return {
+        "message": "Assessment started successfully",
+        "attempt_id": str(result.inserted_id),
+        "total_questions": len(public_questions),
+        "duration_minutes": attempt.duration_minutes,
+        "started_at": started_at,
+        "expires_at": expires_at,
+        "questions": public_questions
+    }
+
+
+# ----------------------------------
+# SUBMIT PSYCHOMETRIC ASSESSMENT
+# ----------------------------------
+
+@app.post("/psychometric/assessment/submit")
+def submit_psychometric_assessment(
+    submission: PsychometricAnswerSubmission,
+    user: dict = Depends(require_roles("student"))
+):
+    # 1. Validate attempt ID
+    if not ObjectId.is_valid(submission.attempt_id):
+        raise HTTPException(status_code=400, detail="Invalid attempt ID")
+
+    attempt_id = ObjectId(submission.attempt_id)
+
+    # 2. Find the student's attempt
+    attempt = psychometric_attempts_collection.find_one({
+        "_id": attempt_id,
+        "student_email": user["email"]
+    })
+
+    if not attempt:
+        raise HTTPException(status_code=404, detail="Assessment attempt not found")
+
+    if attempt["status"] != "in_progress":
+        raise HTTPException(status_code=400, detail="Assessment already submitted or expired")
+
+    # 3. Check expiry
+    now = datetime.now(timezone.utc)
+    expires_at = attempt["expires_at"]
+
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+
+    if now > expires_at:
+        psychometric_attempts_collection.update_one(
+            {"_id": attempt_id},
+            {"$set": {"status": "expired"}}
+        )
+        raise HTTPException(status_code=400, detail="Assessment time has expired")
+
+    # 4. Validate submitted answers
+    submitted_ids = []
+
+    for answer in submission.answers:
+        if not ObjectId.is_valid(answer.question_id):
+            raise HTTPException(status_code=400, detail="Invalid question ID")
+
+        question_id = ObjectId(answer.question_id)
+
+        if question_id not in attempt["question_ids"]:
+            raise HTTPException(
+                status_code=400,
+                detail="Question does not belong to this assessment"
+            )
+
+        if question_id in submitted_ids:
+            raise HTTPException(
+                status_code=400,
+                detail="Duplicate answers are not allowed"
+            )
+
+        submitted_ids.append(question_id)
+
+    # 5. Fetch assessment questions
+    questions = list(
+        psychometric_questions_collection.find({
+            "_id": {"$in": attempt["question_ids"]}
+        })
+    )
+
+    question_map = {
+        question["_id"]: question
+        for question in questions
+    }
+
+    # 6. Calculate scores
+    correct = 0
+    incorrect = 0
+    unanswered = 0
+
+    dimension_scores = {}
+
+    saved_responses = []
+
+    for question_id in attempt["question_ids"]:
+        question = question_map.get(question_id)
+
+        if not question:
+            raise HTTPException(
+                status_code=500,
+                detail="An assessment question is missing"
+            )
+
+        dimension = question["dimension"]
+
+        if dimension not in dimension_scores:
+            dimension_scores[dimension] = {
+                "correct": 0,
+                "incorrect": 0,
+                "unanswered": 0,
+                "total": 0
+            }
+
+        dimension_scores[dimension]["total"] += 1
+
+        submitted_answer = next(
+            (
+                answer for answer in submission.answers
+                if ObjectId(answer.question_id) == question_id
+            ),
+            None
+        )
+
+        if submitted_answer is None:
+            unanswered += 1
+            dimension_scores[dimension]["unanswered"] += 1
+            continue
+
+        is_correct = (
+            submitted_answer.selected_option_index
+            == question["correct_option_index"]
+        )
+
+        if is_correct:
+            correct += 1
+            dimension_scores[dimension]["correct"] += 1
+        else:
+            incorrect += 1
+            dimension_scores[dimension]["incorrect"] += 1
+
+        saved_responses.append({
+            "question_id": question_id,
+            "selected_option_index": submitted_answer.selected_option_index,
+            "is_correct": is_correct
+        })
+
+    # 7. Calculate percentages
+    total_questions = attempt["total_questions"]
+
+    percentage = round(
+        (correct / total_questions) * 100, 2
+    )
+
+    for dimension, scores in dimension_scores.items():
+        scores["percentage"] = round(
+            (scores["correct"] / scores["total"]) * 100, 2
+        )
+
+    # 8. Save attempt status and responses
+    psychometric_attempts_collection.update_one(
+        {"_id": attempt_id, "status": "in_progress"},
+        {
+            "$set": {
+                "responses": saved_responses,
+                "status": "completed",
+                "submitted_at": now
+            }
+        }
+    )
+
+    # 9. Save assessment result
+    result_data = {
+        "attempt_id": attempt_id,
+        "student_email": user["email"],
+        "total_questions": total_questions,
+        "answered": correct + incorrect,
+        "correct": correct,
+        "incorrect": incorrect,
+        "unanswered": unanswered,
+        "percentage": percentage,
+        "dimension_scores": dimension_scores,
+        "created_at": now
+    }
+
+    psychometric_results_collection.insert_one(result_data)
+
+    # 10. Return result summary
+    return {
+        "message": "Assessment submitted successfully",
+        "total_questions": total_questions,
+        "answered": correct + incorrect,
+        "correct": correct,
+        "incorrect": incorrect,
+        "unanswered": unanswered,
+        "percentage": percentage,
+        "dimension_scores": dimension_scores
+    }
+
+# ----------------------------------
+# GET PSYCHOMETRIC ASSESSMENT RESULT
+# ----------------------------------
+
+@app.get("/psychometric/assessment/result/{attempt_id}")
+def get_psychometric_result(
+    attempt_id: str,
+    user: dict = Depends(require_roles("student"))
+):
+    # Validate attempt ID
+    if not ObjectId.is_valid(attempt_id):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid attempt ID"
+        )
+
+    attempt_object_id = ObjectId(attempt_id)
+
+    # Verify that this attempt belongs to the logged-in student
+    attempt = psychometric_attempts_collection.find_one({
+        "_id": attempt_object_id,
+        "student_email": user["email"]
+    })
+
+    if not attempt:
+        raise HTTPException(
+            status_code=404,
+            detail="Assessment attempt not found"
+        )
+
+    # Find saved result
+    result = psychometric_results_collection.find_one({
+        "attempt_id": attempt_object_id,
+        "student_email": user["email"]
+    })
+
+    if not result:
+        raise HTTPException(
+            status_code=404,
+            detail="Assessment result not found. Submit the assessment first."
+        )
+
+    return {
+        "message": "Assessment result retrieved successfully",
+        "attempt_id": attempt_id,
+        "total_questions": result["total_questions"],
+        "answered": result["answered"],
+        "correct": result["correct"],
+        "incorrect": result["incorrect"],
+        "unanswered": result["unanswered"],
+        "percentage": result["percentage"],
+        "dimension_scores": result["dimension_scores"],
+        "submitted_at": attempt.get("submitted_at")
+    }
+
+
+# ----------------------------------
+# GET PSYCHOMETRIC ASSESSMENT HISTORY
+# ----------------------------------
+
+@app.get("/psychometric/assessment/history")
+def get_psychometric_history(
+    user: dict = Depends(require_roles("student"))
+):
+    results = list(
+        psychometric_results_collection.find(
+            {"student_email": user["email"]},
+            {
+                "_id": 0,
+                "attempt_id": 1,
+                "total_questions": 1,
+                "answered": 1,
+                "correct": 1,
+                "incorrect": 1,
+                "unanswered": 1,
+                "percentage": 1,
+                "created_at": 1
+            }
+        ).sort("created_at", -1)
+    )
+
+    history = [
+        {
+            "attempt_id": str(item["attempt_id"]),
+            "total_questions": item.get("total_questions", 0),
+            "answered": item.get("answered", 0),
+            "correct": item.get("correct", 0),
+            "incorrect": item.get("incorrect", 0),
+            "unanswered": item.get("unanswered", 0),
+            "percentage": item.get("percentage", 0),
+            "submitted_at": item.get("created_at")
+        }
+        for item in results
+    ]
+
+    return {
+        "message": "Assessment history retrieved successfully",
+        "total_attempts": len(history),
+        "history": history
+    }

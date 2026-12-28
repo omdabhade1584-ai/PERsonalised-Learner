@@ -11,6 +11,8 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import StudentDashboard from "./Pages/StudentDashboard";
 import TeacherDashboard from "./Pages/TeacherDashboard";
 import AdminDashboard from "./Pages/AdminDashboard";
+import PsychometricAssessment from "./Pages/PsychometricAssessment";
+import PsychometricResult from "./Pages/PsychometricResult";
 
 function App() {
   return (
@@ -31,6 +33,24 @@ function App() {
           element={
             <ProtectedRoute allowedRoles={["student"]}>
               <StudentDashboard />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Psychometric Assessment */}
+        <Route
+          path="/psychometric-assessment"
+          element={
+            <ProtectedRoute allowedRoles={["student"]}>
+              <PsychometricAssessment />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/psychometric-result/:attemptId"
+          element={
+            <ProtectedRoute allowedRoles={["student"]}>
+              <PsychometricResult />
             </ProtectedRoute>
           }
         />

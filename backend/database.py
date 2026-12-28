@@ -17,3 +17,6 @@ try:
     print("MongoDB connected successfully!")
 except Exception as e:
     print("MongoDB connection failed:", e)
+
+
+psychometric_results_collection = db["psychometric_results"]
