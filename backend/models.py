@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, HttpUrl
 from typing import Literal
 
 
@@ -85,3 +85,32 @@ class PsychometricAnswer(BaseModel):
 class PsychometricAnswerSubmission(BaseModel):
     attempt_id: str
     answers: list[PsychometricAnswer]
+
+
+# -------------------------------
+# SUBJECT & TOPIC MANAGEMENT MODELS
+# -------------------------------
+
+SubjectDifficulty = Literal["beginner", "intermediate", "advanced"]
+MaterialType = Literal["article", "video", "notes", "practice"]
+
+
+class SubjectCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    code: str = Field(min_length=2, max_length=20)
+    description: str = Field(default="", max_length=1000)
+    difficulty: SubjectDifficulty = "beginner"
+
+
+class TopicCreate(BaseModel):
+    subject_id: str
+    title: str = Field(min_length=2, max_length=150)
+    description: str = Field(default="", max_length=1000)
+    order: int = Field(default=1, ge=1, le=500)
+    prerequisite_topic_ids: list[str] = Field(default_factory=list)
+
+
+class LearningMaterialCreate(BaseModel):
+    title: str = Field(min_length=2, max_length=150)
+    url: HttpUrl
+    type: MaterialType = "article"

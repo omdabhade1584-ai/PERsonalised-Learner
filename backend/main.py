@@ -35,6 +35,8 @@ from models import PsychometricAttemptCreate
 import random
 from database import psychometric_results_collection
 from models import PsychometricAnswerSubmission
+from database import subjects_collection, topics_collection
+from models import SubjectCreate, TopicCreate, LearningMaterialCreate
 
 load_dotenv()
 
@@ -804,4 +806,240 @@ def get_psychometric_history(
         "message": "Assessment history retrieved successfully",
         "total_attempts": len(history),
         "history": history
+    }
+
+
+
+# ----------------------------------
+# SUBJECT & TOPIC MANAGEMENT
+# ----------------------------------
+
+@app.post("/subjects", status_code=201)
+def create_subject(
+    subject: SubjectCreate,
+    user: dict = Depends(require_roles("teacher"))
+):
+    code = subject.code.strip().upper()
+    name = subject.name.strip()
+
+    existing = subjects_collection.find_one({"code": code, "is_active": True})
+    if existing:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Subject with code '{code}' already exists"
+        )
+
+    subject_doc = {
+        "name": name,
+        "code": code,
+        "description": subject.description.strip(),
+        "difficulty": subject.difficulty,
+        "created_by": user["email"],
+        "created_at": datetime.now(timezone.utc),
+        "is_active": True
+    }
+
+    result = subjects_collection.insert_one(subject_doc)
+
+    return {
+        "message": "Subject created successfully",
+        "id": str(result.inserted_id),
+        "name": name,
+        "code": code,
+        "description": subject_doc["description"],
+        "difficulty": subject.difficulty
+    }
+
+
+@app.get("/subjects")
+def list_subjects(
+    user: dict = Depends(require_roles("student", "teacher"))
+):
+    subjects = list(
+        subjects_collection.find({"is_active": True}).sort("created_at", 1)
+    )
+
+    topic_counts = {}
+    for row in topics_collection.aggregate([
+        {"$match": {"is_active": True}},
+        {"$group": {"_id": "$subject_id", "count": {"$sum": 1}}}
+    ]):
+        topic_counts[row["_id"]] = row["count"]
+
+    return {
+        "total_subjects": len(subjects),
+        "subjects": [
+            {
+                "id": str(subject["_id"]),
+                "name": subject["name"],
+                "code": subject["code"],
+                "description": subject.get("description", ""),
+                "difficulty": subject.get("difficulty", "beginner"),
+                "topic_count": topic_counts.get(subject["_id"], 0),
+                "created_by": subject.get("created_by", ""),
+                "created_at": subject.get("created_at")
+            }
+            for subject in subjects
+        ]
+    }
+
+
+@app.post("/topics", status_code=201)
+def create_topic(
+    topic: TopicCreate,
+    user: dict = Depends(require_roles("teacher"))
+):
+    if not ObjectId.is_valid(topic.subject_id):
+        raise HTTPException(status_code=400, detail="Invalid subject ID")
+
+    subject_oid = ObjectId(topic.subject_id)
+    subject = subjects_collection.find_one({"_id": subject_oid, "is_active": True})
+    if not subject:
+        raise HTTPException(status_code=404, detail="Subject not found")
+
+    prereq_oids = []
+    seen_prereqs = set()
+    for raw_id in topic.prerequisite_topic_ids:
+        if not ObjectId.is_valid(raw_id):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid prerequisite topic ID: {raw_id}"
+            )
+        oid = ObjectId(raw_id)
+        if oid in seen_prereqs:
+            continue
+        prereq_doc = topics_collection.find_one({
+            "_id": oid,
+            "subject_id": subject_oid,
+            "is_active": True
+        })
+        if not prereq_doc:
+            raise HTTPException(
+                status_code=400,
+                detail="Prerequisite topic must exist in the same subject"
+            )
+        seen_prereqs.add(oid)
+        prereq_oids.append(oid)
+
+    title = topic.title.strip()
+    existing_topic = topics_collection.find_one({
+        "subject_id": subject_oid,
+        "title": title,
+        "is_active": True
+    })
+    if existing_topic:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Topic '{title}' already exists in this subject"
+        )
+
+    topic_doc = {
+        "subject_id": subject_oid,
+        "title": title,
+        "description": topic.description.strip(),
+        "order": topic.order,
+        "prerequisite_topic_ids": prereq_oids,
+        "learning_materials": [],
+        "created_by": user["email"],
+        "created_at": datetime.now(timezone.utc),
+        "is_active": True
+    }
+
+    result = topics_collection.insert_one(topic_doc)
+
+    return {
+        "message": "Topic created successfully",
+        "id": str(result.inserted_id),
+        "subject_id": topic.subject_id,
+        "title": title,
+        "order": topic.order,
+        "prerequisite_topic_ids": [str(oid) for oid in prereq_oids]
+    }
+
+
+@app.get("/subjects/{subject_id}/topics")
+def list_subject_topics(
+    subject_id: str,
+    user: dict = Depends(require_roles("student", "teacher"))
+):
+    if not ObjectId.is_valid(subject_id):
+        raise HTTPException(status_code=400, detail="Invalid subject ID")
+
+    subject_oid = ObjectId(subject_id)
+    subject = subjects_collection.find_one({"_id": subject_oid, "is_active": True})
+    if not subject:
+        raise HTTPException(status_code=404, detail="Subject not found")
+
+    topics = list(
+        topics_collection.find(
+            {"subject_id": subject_oid, "is_active": True}
+        ).sort([("order", 1), ("created_at", 1)])
+    )
+
+    title_by_id = {t["_id"]: t["title"] for t in topics}
+
+    return {
+        "subject": {
+            "id": str(subject["_id"]),
+            "name": subject["name"],
+            "code": subject["code"],
+            "description": subject.get("description", ""),
+            "difficulty": subject.get("difficulty", "beginner")
+        },
+        "total_topics": len(topics),
+        "topics": [
+            {
+                "id": str(t["_id"]),
+                "subject_id": str(t["subject_id"]),
+                "title": t["title"],
+                "description": t.get("description", ""),
+                "order": t.get("order", 1),
+                "prerequisites": [
+                    {
+                        "id": str(pid),
+                        "title": title_by_id.get(pid, "Prerequisite Topic")
+                    }
+                    for pid in t.get("prerequisite_topic_ids", [])
+                    if pid in title_by_id
+                ],
+                "learning_materials": t.get("learning_materials", []),
+                "created_at": t.get("created_at")
+            }
+            for t in topics
+        ]
+    }
+
+
+@app.post("/topics/{topic_id}/materials", status_code=201)
+def add_topic_material(
+    topic_id: str,
+    material: LearningMaterialCreate,
+    user: dict = Depends(require_roles("teacher"))
+):
+    if not ObjectId.is_valid(topic_id):
+        raise HTTPException(status_code=400, detail="Invalid topic ID")
+
+    url = str(material.url)
+    topic_oid = ObjectId(topic_id)
+    topic = topics_collection.find_one({"_id": topic_oid, "is_active": True})
+    if not topic:
+        raise HTTPException(status_code=404, detail="Topic not found")
+
+    material_doc = {
+        "title": material.title.strip(),
+        "url": url,
+        "type": material.type,
+        "added_by": user["email"],
+        "added_at": datetime.now(timezone.utc)
+    }
+
+    topics_collection.update_one(
+        {"_id": topic_oid},
+        {"$push": {"learning_materials": material_doc}}
+    )
+
+    return {
+        "message": "Learning material added successfully",
+        "topic_id": topic_id,
+        "material": material_doc
     }
