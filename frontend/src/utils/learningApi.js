@@ -98,19 +98,19 @@ export function listTeacherTopicQuestions(topicId = "") {
   return learningRequest(`/teacher/topic-questions${query}`, { method: "GET" });
 }
 
-export function getTopicQuestions(topicId) {
+export function getTopicQuestions(topicId, adaptive = true) {
   return learningRequest(
-    `/topics/${encodeURIComponent(topicId)}/questions`,
+    `/topics/${encodeURIComponent(topicId)}/questions?adaptive=${adaptive}`,
     { method: "GET" }
   );
 }
 
-export function submitTopicQuiz(topicId, answers) {
+export function submitTopicQuiz(topicId, answers, quizType = "practice") {
   return learningRequest(
     `/topics/${encodeURIComponent(topicId)}/quiz/submit`,
     {
       method: "POST",
-      body: JSON.stringify({ answers }),
+      body: JSON.stringify({ answers, quiz_type: quizType }),
     }
   );
 }
@@ -119,6 +119,54 @@ export function getStudentMastery() {
   return learningRequest("/student/mastery", { method: "GET" });
 }
 
+export function getKnowledgeGraph() {
+  return learningRequest("/student/knowledge-graph", { method: "GET" });
+}
+
+export function getHybridRecommendations(topK = 8) {
+  return learningRequest(
+    `/student/recommendations/hybrid?top_k=${encodeURIComponent(topK)}`,
+    { method: "GET" }
+  );
+}
+
 export function getTeacherStudentMastery() {
   return learningRequest("/teacher/student-mastery", { method: "GET" });
+}
+
+export function getTeacherPilotAnalytics() {
+  return learningRequest("/teacher/analytics/pilot", { method: "GET" });
+}
+
+export async function downloadPilotCsv() {
+  const token = localStorage.getItem("access_token");
+  const response = await fetch(
+    `${API_BASE_URL}/teacher/analytics/export-csv`,
+    {
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (!response.ok) {
+    throw new Error("Unable to export pilot study CSV.");
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "personalised_learner_pilot_log.csv";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export function updateAdminUserStatus(email, status) {
+  return learningRequest(
+    `/admin/users/${encodeURIComponent(email)}/status`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }
+  );
 }

@@ -17,7 +17,11 @@ import {
   IconSparkles,
   IconArrowRight,
 } from "../components/Icons";
-import { getTeacherStudentMastery } from "../utils/learningApi";
+import {
+  downloadPilotCsv,
+  getTeacherPilotAnalytics,
+  getTeacherStudentMastery,
+} from "../utils/learningApi";
 import "../styles/dashboard.css";
 
 function getInitials(name = "User") {
@@ -36,6 +40,8 @@ function TeacherDashboard() {
 
   const [dashboardData, setDashboardData] = useState(null);
   const [masteryMonitor, setMasteryMonitor] = useState(null);
+  const [pilotAnalytics, setPilotAnalytics] = useState(null);
+  const [exportingCsv, setExportingCsv] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -82,8 +88,12 @@ function TeacherDashboard() {
         }
 
         setDashboardData(data);
-        const monitor = await getTeacherStudentMastery().catch(() => null);
+        const [monitor, pilot] = await Promise.all([
+          getTeacherStudentMastery().catch(() => null),
+          getTeacherPilotAnalytics().catch(() => null),
+        ]);
         setMasteryMonitor(monitor);
+        setPilotAnalytics(pilot);
       } catch (err) {
         console.error("Teacher dashboard error:", err);
         setError(err.message || "Something went wrong.");
@@ -591,6 +601,123 @@ function TeacherDashboard() {
                   </table>
                 </div>
               </div>
+            </section>
+          )}
+
+          {/* Pilot Study & Class-Wide Weak Areas */}
+          {pilotAnalytics && (
+            <section className="db-section" id="pilot-analytics">
+              <div className="db-section-header">
+                <div>
+                  <h2 className="db-section-title">
+                    Pilot Study & Class-Wide Weak Areas
+                  </h2>
+                  <p className="db-section-sub">
+                    Pre-test vs. post-test learning gain, time-on-task, and
+                    common weak syllabus units
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="db-btn db-btn--secondary"
+                  disabled={exportingCsv}
+                  onClick={async () => {
+                    setExportingCsv(true);
+                    try {
+                      await downloadPilotCsv();
+                    } catch (err) {
+                      console.error(err);
+                    } finally {
+                      setExportingCsv(false);
+                    }
+                  }}
+                >
+                  {exportingCsv ? "Exporting..." : "Export Anonymized CSV"}
+                </button>
+              </div>
+
+              <div className="db-stats-grid">
+                <div className="db-stat-card">
+                  <div className="db-stat-head">
+                    <span className="db-stat-label">Pre-Test Avg</span>
+                  </div>
+                  <div className="db-stat-value">
+                    {pilotAnalytics.pilot_study?.pre_test_average != null
+                      ? `${pilotAnalytics.pilot_study.pre_test_average}%`
+                      : "—"}
+                  </div>
+                  <div className="db-stat-foot">
+                    {pilotAnalytics.pilot_study?.pre_test_responses ?? 0} responses
+                  </div>
+                </div>
+
+                <div className="db-stat-card">
+                  <div className="db-stat-head">
+                    <span className="db-stat-label">Post-Test Avg</span>
+                  </div>
+                  <div className="db-stat-value">
+                    {pilotAnalytics.pilot_study?.post_test_average != null
+                      ? `${pilotAnalytics.pilot_study.post_test_average}%`
+                      : "—"}
+                  </div>
+                  <div className="db-stat-foot">
+                    {pilotAnalytics.pilot_study?.post_test_responses ?? 0} responses
+                  </div>
+                </div>
+
+                <div className="db-stat-card">
+                  <div className="db-stat-head">
+                    <span className="db-stat-label">Learning Gain</span>
+                  </div>
+                  <div className="db-stat-value">
+                    {pilotAnalytics.pilot_study?.learning_gain_percentage != null
+                      ? `${pilotAnalytics.pilot_study.learning_gain_percentage >= 0 ? "+" : ""}${pilotAnalytics.pilot_study.learning_gain_percentage}%`
+                      : "—"}
+                  </div>
+                  <div className="db-stat-foot">Proposal target: ≥ +15%</div>
+                </div>
+
+                <div className="db-stat-card">
+                  <div className="db-stat-head">
+                    <span className="db-stat-label">Avg Time / Question</span>
+                  </div>
+                  <div className="db-stat-value">
+                    {pilotAnalytics.average_time_seconds ?? 0}s
+                  </div>
+                  <div className="db-stat-foot">
+                    {pilotAnalytics.total_interactions ?? 0} logged interactions
+                  </div>
+                </div>
+              </div>
+
+              {(pilotAnalytics.class_weak_units || []).length > 0 && (
+                <div className="db-card">
+                  <h3 className="db-subject-title" style={{ marginBottom: "14px" }}>
+                    Class-Wide Weakest Units
+                  </h3>
+                  <div className="db-grid-2">
+                    {pilotAnalytics.class_weak_units.map((u) => (
+                      <div key={u.topic_id}>
+                        <div className="db-progress-row">
+                          <span>
+                            <strong>{u.subject_code}</strong> · {u.topic_title} (
+                            {u.weak_students} weak)
+                          </span>
+                          <strong>{u.average_mastery_percentage}%</strong>
+                        </div>
+                        <div className="db-progress-track">
+                          <div
+                            className="db-progress-fill db-progress-fill--amber"
+                            style={{
+                              width: `${Math.min(100, Math.max(0, u.average_mastery_percentage))}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </section>
           )}
 

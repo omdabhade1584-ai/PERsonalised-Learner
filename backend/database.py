@@ -34,6 +34,7 @@ subjects_collection = db["subjects"]
 topics_collection = db["topics"]
 topic_questions_collection = db["topic_questions"]
 student_mastery_collection = db["student_mastery"]
+interactions_collection = db["interactions"]
 
 # Test connection
 try:

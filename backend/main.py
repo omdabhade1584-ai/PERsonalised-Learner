@@ -47,6 +47,17 @@ from bkt import (
     classify_mastery,
     update_bkt,
 )
+from database import interactions_collection
+from models import UserStatusUpdate
+from adaptive import (
+    build_knowledge_graph,
+    build_targeted_feedback,
+    compute_hybrid_recommendations,
+    select_target_difficulty,
+)
+import csv
+import io
+from fastapi.responses import StreamingResponse
 
 load_dotenv()
 
@@ -57,7 +68,14 @@ app = FastAPI(title="Personalised Learner API")
 # Allow React frontend to connect
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=[
+        origin.strip()
+        for origin in os.getenv(
+            "CORS_ORIGINS",
+            "http://localhost:5173,http://127.0.0.1:5173"
+        ).split(",")
+        if origin.strip()
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -315,7 +333,8 @@ def admin_dashboard(
                 "_id": 0,
                 "name": 1,
                 "email": 1,
-                "role": 1
+                "role": 1,
+                "status": 1
             }
         )
     )
@@ -337,7 +356,20 @@ def admin_dashboard(
         "total_users": total_users,
         "total_students": total_students,
         "total_teachers": total_teachers,
-        "users": users
+        "total_subjects": subjects_collection.count_documents({"is_active": True}),
+        "total_topics": topics_collection.count_documents({"is_active": True}),
+        "total_topic_questions": topic_questions_collection.count_documents({"is_active": True}),
+        "total_psychometric_attempts": psychometric_results_collection.count_documents({}),
+        "total_interactions": interactions_collection.count_documents({}),
+        "users": [
+            {
+                "name": u.get("name", "User"),
+                "email": u.get("email", ""),
+                "role": u.get("role", "student"),
+                "status": u.get("status", "approved")
+            }
+            for u in users
+        ]
     }
 
 # Student Learning Data
@@ -1112,6 +1144,7 @@ def create_topic_question(
 @app.get("/topics/{topic_id}/questions")
 def get_topic_questions(
     topic_id: str,
+    adaptive: bool = True,
     user: dict = Depends(require_roles("student", "teacher"))
 ):
     if not ObjectId.is_valid(topic_id):
@@ -1123,6 +1156,13 @@ def get_topic_questions(
         raise HTTPException(status_code=404, detail="Topic not found")
 
     subject = subjects_collection.find_one({"_id": topic["subject_id"]})
+    mastery = student_mastery_collection.find_one({
+        "student_email": user["email"],
+        "topic_id": topic_oid
+    })
+    attempts = int(mastery.get("attempts", 0)) if mastery else 0
+    p_know = float(mastery.get("p_know", DEFAULT_P_KNOW)) if mastery else DEFAULT_P_KNOW
+    target_difficulty = select_target_difficulty(p_know, attempts)
 
     questions = list(
         topic_questions_collection.find(
@@ -1137,6 +1177,8 @@ def get_topic_questions(
     )
 
     random.shuffle(questions)
+    if adaptive:
+        questions.sort(key=lambda q: 0 if q.get("difficulty") == target_difficulty else 1)
 
     return {
         "topic": {
@@ -1147,6 +1189,11 @@ def get_topic_questions(
             "subject_id": str(topic["subject_id"]),
             "subject_name": subject["name"] if subject else "",
             "subject_code": subject["code"] if subject else ""
+        },
+        "adaptive": {
+            "enabled": adaptive,
+            "current_p_know": round(p_know, 4),
+            "target_difficulty": target_difficulty
         },
         "total_questions": len(questions),
         "questions": [
@@ -1185,7 +1232,7 @@ def submit_topic_quiz(
         if q_oid in seen_qids:
             raise HTTPException(status_code=400, detail="Duplicate question answers are not allowed")
         seen_qids.add(q_oid)
-        parsed_answers.append((q_oid, ans.selected_option_index))
+        parsed_answers.append((q_oid, ans.selected_option_index, ans.time_spent_seconds))
 
     question_docs = list(
         topic_questions_collection.find({
@@ -1224,9 +1271,13 @@ def submit_topic_quiz(
     quiz_correct = 0
     quiz_incorrect = 0
     review = []
+    interaction_docs = []
+    now = datetime.now(timezone.utc)
 
-    for q_oid, selected_idx in parsed_answers:
+    for q_oid, selected_idx, time_spent in parsed_answers:
         q = q_map[q_oid]
+        p_before = current_p_know
+        difficulty = q.get("difficulty", "medium")
         is_correct = selected_idx == q["correct_option_index"]
         if is_correct:
             quiz_correct += 1
@@ -1244,17 +1295,44 @@ def submit_topic_quiz(
             p_slip=p_slip
         )
 
+        targeted_feedback = build_targeted_feedback(
+            is_correct=is_correct,
+            difficulty=difficulty,
+            explanation=q.get("explanation", ""),
+            topic_title=topic["title"]
+        )
+
+        interaction_docs.append({
+            "student_email": user["email"],
+            "subject_id": topic["subject_id"],
+            "topic_id": topic_oid,
+            "question_id": q_oid,
+            "quiz_type": submission.quiz_type,
+            "difficulty": difficulty,
+            "selected_option_index": selected_idx,
+            "is_correct": is_correct,
+            "time_spent_seconds": time_spent if time_spent is not None else 0,
+            "p_know_before": p_before,
+            "p_know_after": current_p_know,
+            "created_at": now
+        })
+
         review.append({
             "question_id": str(q_oid),
             "question": q["question"],
+            "difficulty": difficulty,
             "selected_option_index": selected_idx,
             "correct_option_index": q["correct_option_index"],
             "is_correct": is_correct,
-            "explanation": q.get("explanation", "")
+            "explanation": q.get("explanation", ""),
+            "feedback": targeted_feedback
         })
 
+    if interaction_docs:
+        interactions_collection.insert_many(interaction_docs)
+
     status = classify_mastery(current_p_know, total_attempts)
-    now = datetime.now(timezone.utc)
+    next_difficulty = select_target_difficulty(current_p_know, total_attempts)
 
     student_mastery_collection.update_one(
         {
@@ -1299,6 +1377,8 @@ def submit_topic_quiz(
             "updated_p_know": current_p_know,
             "mastery_percentage": round(current_p_know * 100, 1),
             "status": status,
+            "next_target_difficulty": next_difficulty,
+            "quiz_type": submission.quiz_type,
             "p_learn": p_learn,
             "p_guess": p_guess,
             "p_slip": p_slip
@@ -1709,4 +1789,191 @@ def get_teacher_psychometric_results(
         "average_percentage": avg_pct,
         "dimension_averages": dimension_averages,
         "results": formatted
+    }
+
+
+
+# ----------------------------------
+# KNOWLEDGE GRAPH, HYBRID RECOMMENDER, PILOT ANALYTICS & ADMIN STATUS
+# ----------------------------------
+
+@app.get("/student/knowledge-graph")
+def get_student_knowledge_graph(
+    user: dict = Depends(require_roles("student"))
+):
+    subjects = list(subjects_collection.find({"is_active": True}).sort("created_at", 1))
+    topics = list(
+        topics_collection.find({"is_active": True}).sort([("order", 1), ("created_at", 1)])
+    )
+    mastery_docs = list(student_mastery_collection.find({"student_email": user["email"]}))
+    mastery_by_topic = {m["topic_id"]: m for m in mastery_docs}
+
+    graph = build_knowledge_graph(subjects, topics, mastery_by_topic)
+    return {
+        "student_email": user["email"],
+        **graph
+    }
+
+
+@app.get("/student/recommendations/hybrid")
+def get_student_hybrid_recommendations(
+    top_k: int = 8,
+    user: dict = Depends(require_roles("student"))
+):
+    subjects = list(subjects_collection.find({"is_active": True}).sort("created_at", 1))
+    topics = list(
+        topics_collection.find({"is_active": True}).sort([("order", 1), ("created_at", 1)])
+    )
+    all_mastery = list(student_mastery_collection.find({}))
+    safe_k = max(1, min(20, top_k))
+
+    return compute_hybrid_recommendations(
+        student_email=user["email"],
+        subjects=subjects,
+        topics=topics,
+        all_mastery_docs=all_mastery,
+        top_k=safe_k
+    )
+
+
+@app.get("/teacher/analytics/pilot")
+def get_teacher_pilot_analytics(
+    user: dict = Depends(require_roles("teacher"))
+):
+    interactions = list(interactions_collection.find({}))
+    total_interactions = len(interactions)
+
+    pre_scores = [1 if i.get("is_correct") else 0 for i in interactions if i.get("quiz_type") == "pre_test"]
+    post_scores = [1 if i.get("is_correct") else 0 for i in interactions if i.get("quiz_type") == "post_test"]
+    pre_avg = round((sum(pre_scores) / len(pre_scores)) * 100, 1) if pre_scores else None
+    post_avg = round((sum(post_scores) / len(post_scores)) * 100, 1) if post_scores else None
+    learning_gain = round(post_avg - pre_avg, 1) if (pre_avg is not None and post_avg is not None) else None
+
+    times = [float(i.get("time_spent_seconds", 0)) for i in interactions if float(i.get("time_spent_seconds", 0)) > 0]
+    avg_time_seconds = round(sum(times) / len(times), 1) if times else 0
+
+    # Class-wide weak units ranking
+    subjects = list(subjects_collection.find({"is_active": True}))
+    subject_by_id = {s["_id"]: s for s in subjects}
+    topics = list(topics_collection.find({"is_active": True}))
+    topic_by_id = {t["_id"]: t for t in topics}
+
+    all_mastery = list(student_mastery_collection.find({}))
+    by_topic = {}
+    for m in all_mastery:
+        tid = m.get("topic_id")
+        if tid not in topic_by_id:
+            continue
+        entry = by_topic.setdefault(tid, {"sum_p": 0.0, "students": 0, "weak_students": 0})
+        p_val = float(m.get("p_know", DEFAULT_P_KNOW))
+        attempts = int(m.get("attempts", 0))
+        if attempts > 0:
+            entry["sum_p"] += p_val
+            entry["students"] += 1
+            if classify_mastery(p_val, attempts) == "weak":
+                entry["weak_students"] += 1
+
+    weak_units = []
+    for tid, stats in by_topic.items():
+        if stats["students"] == 0:
+            continue
+        t = topic_by_id[tid]
+        subj = subject_by_id.get(t["subject_id"], {})
+        avg_p = round((stats["sum_p"] / stats["students"]) * 100, 1)
+        weak_units.append({
+            "topic_id": str(tid),
+            "topic_title": t["title"],
+            "subject_code": subj.get("code", ""),
+            "subject_name": subj.get("name", ""),
+            "average_mastery_percentage": avg_p,
+            "students_practiced": stats["students"],
+            "weak_students": stats["weak_students"]
+        })
+
+    weak_units.sort(key=lambda w: (-w["weak_students"], w["average_mastery_percentage"]))
+
+    return {
+        "total_interactions": total_interactions,
+        "average_time_seconds": avg_time_seconds,
+        "pilot_study": {
+            "pre_test_responses": len(pre_scores),
+            "pre_test_average": pre_avg,
+            "post_test_responses": len(post_scores),
+            "post_test_average": post_avg,
+            "learning_gain_percentage": learning_gain
+        },
+        "class_weak_units": weak_units[:8]
+    }
+
+
+@app.get("/teacher/analytics/export-csv")
+def export_pilot_csv(
+    user: dict = Depends(require_roles("teacher"))
+):
+    topics = {t["_id"]: t["title"] for t in topics_collection.find({})}
+    subjects = {s["_id"]: s["code"] for s in subjects_collection.find({})}
+    interactions = list(interactions_collection.find({}).sort("created_at", -1))
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "timestamp_utc",
+        "student_hash",
+        "subject_code",
+        "topic_title",
+        "quiz_type",
+        "difficulty",
+        "is_correct",
+        "time_spent_seconds",
+        "p_know_before",
+        "p_know_after"
+    ])
+
+    for i in interactions:
+        email = i.get("student_email", "")
+        # Anonymize email for research export
+        student_hash = f"S-{abs(hash(email)) % 100000:05d}" if email else "S-00000"
+        created = i.get("created_at")
+        writer.writerow([
+            created.isoformat() if created else "",
+            student_hash,
+            subjects.get(i.get("subject_id"), ""),
+            topics.get(i.get("topic_id"), ""),
+            i.get("quiz_type", "practice"),
+            i.get("difficulty", "medium"),
+            int(bool(i.get("is_correct", False))),
+            i.get("time_spent_seconds", 0),
+            i.get("p_know_before", ""),
+            i.get("p_know_after", "")
+        ])
+
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=personalised_learner_pilot_log.csv"}
+    )
+
+
+@app.patch("/admin/users/{email}/status")
+def update_admin_user_status(
+    email: str,
+    payload: UserStatusUpdate,
+    user: dict = Depends(require_roles())
+):
+    target = users_collection.find_one({"email": email})
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+    if target.get("role") == "admin" and payload.status == "suspended":
+        raise HTTPException(status_code=400, detail="Cannot suspend an admin account")
+
+    users_collection.update_one(
+        {"_id": target["_id"]},
+        {"$set": {"status": payload.status, "updated_at": datetime.now(timezone.utc)}}
+    )
+
+    return {
+        "message": f"User status updated to {payload.status}",
+        "email": email,
+        "status": payload.status
     }

@@ -131,10 +131,20 @@ class TopicQuestionCreate(BaseModel):
     explanation: str = Field(default="", max_length=1000)
 
 
+QuizType = Literal["pre_test", "practice", "post_test"]
+UserStatus = Literal["approved", "pending", "suspended"]
+
+
 class TopicQuizAnswer(BaseModel):
     question_id: str
     selected_option_index: int = Field(ge=0, le=5)
+    time_spent_seconds: float | None = Field(default=None, ge=0, le=3600)
 
 
 class TopicQuizSubmission(BaseModel):
     answers: list[TopicQuizAnswer] = Field(min_length=1)
+    quiz_type: QuizType = "practice"
+
+
+class UserStatusUpdate(BaseModel):
+    status: UserStatus

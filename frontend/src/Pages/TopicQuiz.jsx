@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import Logo from "../components/Logo";
 import {
@@ -36,12 +36,14 @@ function TopicQuiz() {
   const navigate = useNavigate();
 
   const [quizData, setQuizData] = useState(null);
+  const [quizType, setQuizType] = useState("practice");
   const [answers, setAnswers] = useState({});
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
+  const startedAtRef = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -56,11 +58,12 @@ function TopicQuiz() {
       }
 
       try {
-        const data = await getTopicQuestions(topicId);
+        const data = await getTopicQuestions(topicId, true);
         if (active) {
           setQuizData(data);
           setAnswers({});
           setResult(null);
+          startedAtRef.current = Date.now();
         }
       } catch (err) {
         if (!active) return;
@@ -90,9 +93,18 @@ function TopicQuiz() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const formatted = Object.entries(answers).map(([questionId, optIndex]) => ({
+    const elapsedTotal = startedAtRef.current
+      ? Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000))
+      : 0;
+    const answerEntries = Object.entries(answers);
+    const perQuestionSeconds =
+      answerEntries.length > 0
+        ? Math.round((elapsedTotal / answerEntries.length) * 10) / 10
+        : 0;
+    const formatted = answerEntries.map(([questionId, optIndex]) => ({
       question_id: questionId,
       selected_option_index: optIndex,
+      time_spent_seconds: perQuestionSeconds,
     }));
 
     if (formatted.length === 0) {
@@ -103,7 +115,7 @@ function TopicQuiz() {
     setError("");
     setSubmitting(true);
     try {
-      const data = await submitTopicQuiz(topicId, formatted);
+      const data = await submitTopicQuiz(topicId, formatted, quizType);
       setResult(data);
     } catch (err) {
       if (err.status === 401 || err.status === 403) {
@@ -216,7 +228,9 @@ function TopicQuiz() {
                 <h3 className="db-subject-title">Updated Topic Mastery</h3>
                 <p className="db-subject-meta">
                   BKT parameters: P(T)={result.bkt.p_learn}, P(G)={result.bkt.p_guess},
-                  P(S)={result.bkt.p_slip}
+                  P(S)={result.bkt.p_slip} · Next difficulty:{" "}
+                  <strong>{result.bkt.next_target_difficulty || "medium"}</strong>{" "}
+                  ({result.bkt.quiz_type || quizType})
                 </p>
               </div>
               <span className={`db-badge ${tone.badge}`}>
@@ -254,10 +268,16 @@ function TopicQuiz() {
                   <h3 style={{ fontSize: "16px", marginBottom: "8px" }}>
                     {item.question}
                   </h3>
-                  {item.explanation && (
+                  {item.feedback ? (
                     <p style={{ fontSize: "13.5px", color: "var(--slate-600)" }}>
-                      <strong>Explanation:</strong> {item.explanation}
+                      <strong>Targeted Feedback:</strong> {item.feedback}
                     </p>
+                  ) : (
+                    item.explanation && (
+                      <p style={{ fontSize: "13.5px", color: "var(--slate-600)" }}>
+                        <strong>Explanation:</strong> {item.explanation}
+                      </p>
+                    )
                   )}
                 </div>
               ))}
@@ -321,6 +341,48 @@ function TopicQuiz() {
       </header>
 
       <main className="psy-main" style={{ maxWidth: "880px" }}>
+        <div
+          className="lrn-form-card"
+          style={{
+            marginBottom: "18px",
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <span className="db-badge db-badge--indigo">
+              Adaptive target: {quizData?.adaptive?.target_difficulty || "medium"}
+            </span>
+            <span style={{ fontSize: "12.5px", color: "var(--slate-500)" }}>
+              Current P(Know):{" "}
+              <strong>
+                {Math.round((quizData?.adaptive?.current_p_know ?? 0.25) * 100)}%
+              </strong>
+            </span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <label
+              htmlFor="quiz-mode-select"
+              style={{ fontSize: "12.5px", fontWeight: 600, color: "var(--slate-600)" }}
+            >
+              Session Mode:
+            </label>
+            <select
+              id="quiz-mode-select"
+              className="lrn-select"
+              style={{ width: "auto" }}
+              value={quizType}
+              onChange={(e) => setQuizType(e.target.value)}
+            >
+              <option value="pre_test">Pre-Test (Pilot)</option>
+              <option value="practice">Adaptive Practice</option>
+              <option value="post_test">Post-Test (Pilot)</option>
+            </select>
+          </div>
+        </div>
+
         {error && (
           <div className="psy-alert" role="alert" style={{ marginBottom: "18px" }}>
             <IconAlertCircle size={18} />

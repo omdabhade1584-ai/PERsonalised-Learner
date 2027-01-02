@@ -418,14 +418,24 @@ function StudentDashboard() {
                   Mastery breakdown across your active courses
                 </p>
               </div>
-              <Link
-                to="/subjects"
-                className="db-btn db-btn--secondary"
-                style={{ textDecoration: "none" }}
-              >
-                Explore All Subjects
-                <IconArrowRight size={15} />
-              </Link>
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                <Link
+                  to="/learning-path"
+                  className="db-btn db-btn--primary"
+                  style={{ textDecoration: "none" }}
+                >
+                  Knowledge Graph & Path
+                  <IconArrowRight size={15} />
+                </Link>
+                <Link
+                  to="/subjects"
+                  className="db-btn db-btn--secondary"
+                  style={{ textDecoration: "none" }}
+                >
+                  Explore All Subjects
+                  <IconArrowRight size={15} />
+                </Link>
+              </div>
             </div>
 
             {subjects.length > 0 ? (

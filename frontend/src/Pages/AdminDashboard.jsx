@@ -17,6 +17,7 @@ import {
   IconRefresh,
   IconArrowRight,
 } from "../components/Icons";
+import { updateAdminUserStatus } from "../utils/learningApi";
 import "../styles/dashboard.css";
 
 function getInitials(name = "User") {
@@ -45,6 +46,7 @@ function AdminDashboard() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
+  const [updatingEmail, setUpdatingEmail] = useState("");
 
   const adminName = localStorage.getItem("name") || "Administrator";
   const initials = getInitials(adminName);
@@ -111,6 +113,27 @@ function AdminDashboard() {
       return matchesQuery && matchesRole;
     });
   }, [users, searchQuery, roleFilter]);
+
+  const handleStatusChange = async (targetEmail, nextStatus) => {
+    setUpdatingEmail(targetEmail);
+    try {
+      await updateAdminUserStatus(targetEmail, nextStatus);
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              users: (prev.users || []).map((u) =>
+                u.email === targetEmail ? { ...u, status: nextStatus } : u
+              ),
+            }
+          : prev
+      );
+    } catch (err) {
+      setError(err.message || "Unable to update user status.");
+    } finally {
+      setUpdatingEmail("");
+    }
+  };
 
   if (loading) {
     return (
@@ -382,12 +405,13 @@ function AdminDashboard() {
                       <th>Email</th>
                       <th>Role</th>
                       <th>Status</th>
+                      <th>Action</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredUsers.length === 0 ? (
                       <tr>
-                        <td colSpan="4">
+                        <td colSpan="5">
                           <div className="db-empty">
                             <div className="db-empty-icon">
                               <IconUsers size={22} />
@@ -402,7 +426,10 @@ function AdminDashboard() {
                         </td>
                       </tr>
                     ) : (
-                      filteredUsers.map((user) => (
+                      filteredUsers.map((user) => {
+                        const userStatus = user.status || "approved";
+                        const isSuspended = userStatus === "suspended";
+                        return (
                         <tr key={user.email}>
                           <td>
                             <div className="db-person-cell">
@@ -424,13 +451,51 @@ function AdminDashboard() {
                             </span>
                           </td>
                           <td>
-                            <span className="db-badge db-badge--success">
+                            <span
+                              className={`db-badge ${
+                                isSuspended
+                                  ? "db-badge--warning"
+                                  : "db-badge--success"
+                              }`}
+                              style={{ textTransform: "capitalize" }}
+                            >
                               <span className="db-badge-dot" />
-                              Registered
+                              {userStatus}
                             </span>
                           </td>
+                          <td>
+                            {user.role !== "admin" ? (
+                              <button
+                                type="button"
+                                className="db-filter-btn"
+                                disabled={updatingEmail === user.email}
+                                onClick={() =>
+                                  handleStatusChange(
+                                    user.email,
+                                    isSuspended ? "approved" : "suspended"
+                                  )
+                                }
+                              >
+                                {updatingEmail === user.email
+                                  ? "Saving..."
+                                  : isSuspended
+                                  ? "Approve"
+                                  : "Suspend"}
+                              </button>
+                            ) : (
+                              <span
+                                style={{
+                                  fontSize: "12px",
+                                  color: "var(--slate-400)",
+                                }}
+                              >
+                                Protected
+                              </span>
+                            )}
+                          </td>
                         </tr>
-                      ))
+                        );
+                      })
                     )}
                   </tbody>
                 </table>

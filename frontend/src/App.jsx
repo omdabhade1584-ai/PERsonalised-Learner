@@ -11,6 +11,7 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import StudentDashboard from "./Pages/StudentDashboard";
 import StudentSubjects from "./Pages/StudentSubjects";
 import TopicQuiz from "./Pages/TopicQuiz";
+import LearningPath from "./Pages/LearningPath";
 import TeacherDashboard from "./Pages/TeacherDashboard";
 import TeacherSubjects from "./Pages/TeacherSubjects";
 import TeacherQuestions from "./Pages/TeacherQuestions";
@@ -53,6 +54,14 @@ function App() {
           element={
             <ProtectedRoute allowedRoles={["student"]}>
               <TopicQuiz />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/learning-path"
+          element={
+            <ProtectedRoute allowedRoles={["student"]}>
+              <LearningPath />
             </ProtectedRoute>
           }
         />
