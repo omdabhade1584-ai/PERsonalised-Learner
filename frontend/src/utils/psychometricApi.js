@@ -1,4 +1,6 @@
-const API_BASE_URL = "http://127.0.0.1:8000";
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL?.trim().replace(/\/$/, "") ||
+  "http://127.0.0.1:8000";
 
 export const DIMENSION_LABELS = {
   logical_reasoning: "Logical Reasoning",
@@ -109,13 +111,29 @@ export function submitPsychometricAssessment(attemptId, answers) {
 }
 
 export function getPsychometricResult(attemptId) {
-  return apiRequest(`/psychometric/assessment/result/${attemptId}`, {
-    method: "GET",
-  });
+  return apiRequest(
+    `/psychometric/assessment/result/${encodeURIComponent(attemptId)}`,
+    {
+      method: "GET",
+    }
+  );
 }
 
 export function getPsychometricHistory() {
   return apiRequest("/psychometric/assessment/history", {
+    method: "GET",
+  });
+}
+
+export function createPsychometricQuestion(payload) {
+  return apiRequest("/psychometric/questions", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getTeacherPsychometricResults() {
+  return apiRequest("/teacher/psychometric-results", {
     method: "GET",
   });
 }

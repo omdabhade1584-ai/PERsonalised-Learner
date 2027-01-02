@@ -32,6 +32,8 @@ psychometric_attempts_collection = db["psychometric_attempts"]
 psychometric_results_collection = db["psychometric_results"]
 subjects_collection = db["subjects"]
 topics_collection = db["topics"]
+topic_questions_collection = db["topic_questions"]
+student_mastery_collection = db["student_mastery"]
 
 # Test connection
 try:

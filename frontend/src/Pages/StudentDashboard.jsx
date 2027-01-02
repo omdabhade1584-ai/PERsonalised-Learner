@@ -23,6 +23,7 @@ import {
   formatSubmittedDate,
   getPsychometricHistory,
 } from "../utils/psychometricApi";
+import { getStudentMastery } from "../utils/learningApi";
 import "../styles/dashboard.css";
 import "./PsychometricAssessment.css";
 
@@ -49,6 +50,7 @@ function StudentDashboard() {
   const navigate = useNavigate();
 
   const [learningData, setLearningData] = useState(null);
+  const [masteryData, setMasteryData] = useState(null);
   const [assessmentHistory, setAssessmentHistory] = useState([]);
   const [historyError, setHistoryError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -112,9 +114,13 @@ function StudentDashboard() {
         }
 
         try {
-          const historyData = await getPsychometricHistory();
+          const [historyData, masteryResp] = await Promise.all([
+            getPsychometricHistory(),
+            getStudentMastery().catch(() => null),
+          ]);
           if (active) {
             setAssessmentHistory(historyData?.history || []);
+            setMasteryData(masteryResp);
             setHistoryError("");
           }
         } catch (histErr) {
@@ -208,8 +214,26 @@ function StudentDashboard() {
     );
   }
 
-  const subjects = learningData.subjects || [];
+  const subjects =
+    masteryData?.subjects?.length > 0
+      ? masteryData.subjects.map((sub) => ({
+          id: sub.id,
+          name: `${sub.code} — ${sub.name}`,
+          completed_topics: sub.mastered_topics ?? 0,
+          total_topics: sub.total_topics ?? 0,
+          progress: sub.average_mastery_percentage ?? 0,
+        }))
+      : learningData.subjects || [];
+  const adaptiveRecommendations = masteryData?.recommendations || [];
   const recommendations = learningData.recommendations || [];
+  const totalSubjectsCount =
+    masteryData?.subjects?.length ?? learningData.total_subjects ?? 0;
+  const completedTopicsCount =
+    masteryData?.summary?.mastered ?? learningData.completed_topics ?? 0;
+  const overallProgressCount =
+    masteryData?.overall_mastery_percentage ??
+    learningData.overall_progress ??
+    0;
 
   return (
     <div className="db-shell">
@@ -340,48 +364,48 @@ function StudentDashboard() {
                 </div>
               </div>
               <div className="db-stat-value">
-                {learningData.total_subjects ?? 0}
+                {totalSubjectsCount}
               </div>
               <div className="db-stat-foot">Active enrolled subjects</div>
             </div>
 
             <div className="db-stat-card">
               <div className="db-stat-head">
-                <span className="db-stat-label">Completed Topics</span>
+                <span className="db-stat-label">Mastered Topics</span>
                 <div className="db-stat-icon db-stat-icon--emerald">
                   <IconCheckCircle size={19} />
                 </div>
               </div>
               <div className="db-stat-value">
-                {learningData.completed_topics ?? 0}
+                {completedTopicsCount}
               </div>
-              <div className="db-stat-foot">Topics mastered so far</div>
+              <div className="db-stat-foot">Units at ≥ 80% BKT mastery</div>
             </div>
 
             <div className="db-stat-card">
               <div className="db-stat-head">
-                <span className="db-stat-label">Learning Hours</span>
+                <span className="db-stat-label">Weak Units</span>
                 <div className="db-stat-icon db-stat-icon--cyan">
                   <IconClock size={19} />
                 </div>
               </div>
               <div className="db-stat-value">
-                {learningData.learning_hours ?? 0}
+                {masteryData?.summary?.weak ?? 0}
               </div>
-              <div className="db-stat-foot">Total study time logged</div>
+              <div className="db-stat-foot">Flagged for revision</div>
             </div>
 
             <div className="db-stat-card">
               <div className="db-stat-head">
-                <span className="db-stat-label">Overall Progress</span>
+                <span className="db-stat-label">Overall Mastery</span>
                 <div className="db-stat-icon db-stat-icon--violet">
                   <IconTrendingUp size={19} />
                 </div>
               </div>
               <div className="db-stat-value">
-                {learningData.overall_progress ?? 0}%
+                {overallProgressCount}%
               </div>
-              <div className="db-stat-foot">Combined course mastery</div>
+              <div className="db-stat-foot">Combined BKT mastery</div>
             </div>
           </section>
 
@@ -394,10 +418,14 @@ function StudentDashboard() {
                   Mastery breakdown across your active courses
                 </p>
               </div>
-              <span className="db-live-badge">
-                <span className="db-live-dot" />
-                Live data
-              </span>
+              <Link
+                to="/subjects"
+                className="db-btn db-btn--secondary"
+                style={{ textDecoration: "none" }}
+              >
+                Explore All Subjects
+                <IconArrowRight size={15} />
+              </Link>
             </div>
 
             {subjects.length > 0 ? (
@@ -405,8 +433,21 @@ function StudentDashboard() {
                 {subjects.map((subject, index) => {
                   const pct = subject.progress ?? 0;
                   const tone = getProgressTone(pct);
+                  const targetUrl = subject.id
+                    ? `/subjects?subject=${subject.id}`
+                    : "/subjects";
                   return (
-                    <div className="db-card" key={subject.name || index}>
+                    <Link
+                      to={targetUrl}
+                      className="db-card"
+                      key={subject.id || subject.name || index}
+                      style={{
+                        textDecoration: "none",
+                        color: "inherit",
+                        cursor: "pointer",
+                        display: "block",
+                      }}
+                    >
                       <div className="db-subject-top">
                         <div>
                           <h3 className="db-subject-title">{subject.name}</h3>
@@ -431,7 +472,21 @@ function StudentDashboard() {
                           style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
                         />
                       </div>
-                    </div>
+                      <div
+                        style={{
+                          marginTop: "12px",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                          fontSize: "12.5px",
+                          fontWeight: 600,
+                          color: "var(--primary-600)",
+                        }}
+                      >
+                        Open units & quizzes
+                        <IconArrowRight size={13} />
+                      </div>
+                    </Link>
                   );
                 })}
               </div>
@@ -464,7 +519,41 @@ function StudentDashboard() {
               </div>
             </div>
 
-            {recommendations.length > 0 ? (
+            {adaptiveRecommendations.length > 0 ? (
+              <div className="db-grid-3">
+                {adaptiveRecommendations.map((rec, index) => (
+                  <div className="db-rec-card" key={`${rec.topic_id}-${index}`}>
+                    <div className="db-rec-head">
+                      <div className="db-rec-icon">
+                        <IconLightbulb size={17} />
+                      </div>
+                      <span className="db-rec-tag">
+                        {rec.subject_code} ·{" "}
+                        {rec.status === "weak"
+                          ? "Needs Revision"
+                          : rec.status === "developing"
+                          ? "Keep Practicing"
+                          : "Next Ready"}
+                      </span>
+                    </div>
+                    <h3 style={{ fontSize: "15px", fontWeight: 700 }}>
+                      {rec.topic_title}
+                    </h3>
+                    <p className="db-rec-text">{rec.reason}</p>
+                    <Link
+                      to={`/topics/${rec.topic_id}/quiz`}
+                      className="psy-history-link"
+                      style={{ alignSelf: "flex-start" }}
+                    >
+                      {rec.status === "not_started"
+                        ? "Start Unit Quiz"
+                        : "Practice Now"}
+                      <IconArrowRight size={13} />
+                    </Link>
+                  </div>
+                ))}
+              </div>
+            ) : recommendations.length > 0 ? (
               <div className="db-grid-3">
                 {recommendations.map((recommendation, index) => (
                   <div className="db-rec-card" key={index}>

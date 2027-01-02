@@ -107,6 +107,8 @@ class TopicCreate(BaseModel):
     title: str = Field(min_length=2, max_length=150)
     description: str = Field(default="", max_length=1000)
     order: int = Field(default=1, ge=1, le=500)
+    weightage: int | None = Field(default=None, ge=0, le=100)
+    sessions: int | None = Field(default=None, ge=0, le=200)
     prerequisite_topic_ids: list[str] = Field(default_factory=list)
 
 
@@ -114,3 +116,25 @@ class LearningMaterialCreate(BaseModel):
     title: str = Field(min_length=2, max_length=150)
     url: HttpUrl
     type: MaterialType = "article"
+
+
+# -------------------------------
+# BKT & TOPIC QUIZ MODELS
+# -------------------------------
+
+class TopicQuestionCreate(BaseModel):
+    topic_id: str
+    question: str = Field(min_length=5, max_length=1000)
+    difficulty: QuestionDifficulty = "medium"
+    options: list[str] = Field(min_length=2, max_length=6)
+    correct_option_index: int = Field(ge=0, le=5)
+    explanation: str = Field(default="", max_length=1000)
+
+
+class TopicQuizAnswer(BaseModel):
+    question_id: str
+    selected_option_index: int = Field(ge=0, le=5)
+
+
+class TopicQuizSubmission(BaseModel):
+    answers: list[TopicQuizAnswer] = Field(min_length=1)

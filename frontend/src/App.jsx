@@ -9,7 +9,11 @@ import ForgotPassword from "./Pages/ForgotPassword";
 import ResetLinkSent from "./Pages/ResetLinkSent";
 import ProtectedRoute from "./components/ProtectedRoute";
 import StudentDashboard from "./Pages/StudentDashboard";
+import StudentSubjects from "./Pages/StudentSubjects";
+import TopicQuiz from "./Pages/TopicQuiz";
 import TeacherDashboard from "./Pages/TeacherDashboard";
+import TeacherSubjects from "./Pages/TeacherSubjects";
+import TeacherQuestions from "./Pages/TeacherQuestions";
 import AdminDashboard from "./Pages/AdminDashboard";
 import PsychometricAssessment from "./Pages/PsychometricAssessment";
 import PsychometricResult from "./Pages/PsychometricResult";
@@ -33,6 +37,22 @@ function App() {
           element={
             <ProtectedRoute allowedRoles={["student"]}>
               <StudentDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/subjects"
+          element={
+            <ProtectedRoute allowedRoles={["student"]}>
+              <StudentSubjects />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/topics/:topicId/quiz"
+          element={
+            <ProtectedRoute allowedRoles={["student"]}>
+              <TopicQuiz />
             </ProtectedRoute>
           }
         />
@@ -61,6 +81,22 @@ function App() {
           element={
             <ProtectedRoute allowedRoles={["teacher"]}>
               <TeacherDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/teacher/subjects"
+          element={
+            <ProtectedRoute allowedRoles={["teacher"]}>
+              <TeacherSubjects />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/teacher/questions"
+          element={
+            <ProtectedRoute allowedRoles={["teacher"]}>
+              <TeacherQuestions />
             </ProtectedRoute>
           }
         />

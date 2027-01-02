@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import Logo from "../components/Logo";
 import {
   IconLayoutDashboard,
@@ -17,6 +17,7 @@ import {
   IconSparkles,
   IconArrowRight,
 } from "../components/Icons";
+import { getTeacherStudentMastery } from "../utils/learningApi";
 import "../styles/dashboard.css";
 
 function getInitials(name = "User") {
@@ -34,6 +35,7 @@ function TeacherDashboard() {
   const navigate = useNavigate();
 
   const [dashboardData, setDashboardData] = useState(null);
+  const [masteryMonitor, setMasteryMonitor] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -80,6 +82,8 @@ function TeacherDashboard() {
         }
 
         setDashboardData(data);
+        const monitor = await getTeacherStudentMastery().catch(() => null);
+        setMasteryMonitor(monitor);
       } catch (err) {
         console.error("Teacher dashboard error:", err);
         setError(err.message || "Something went wrong.");
@@ -473,6 +477,123 @@ function TeacherDashboard() {
             </div>
           </section>
 
+          {/* Per-Student MCA Sem I Mastery Matrix */}
+          {masteryMonitor && (
+            <section className="db-section" id="mastery-matrix">
+              <div className="db-section-header">
+                <div>
+                  <h2 className="db-section-title">
+                    MCA Sem I — Student Mastery Monitor (BKT)
+                  </h2>
+                  <p className="db-section-sub">
+                    Track every student across all{" "}
+                    {masteryMonitor.total_topics ?? 0} syllabus units and spot
+                    weak areas instantly
+                  </p>
+                </div>
+                <span className="db-live-badge">
+                  <span className="db-live-dot" />
+                  Live BKT data
+                </span>
+              </div>
+
+              <div className="db-panel">
+                <div className="db-table-wrap">
+                  <table className="db-table">
+                    <thead>
+                      <tr>
+                        <th>Student</th>
+                        {(masteryMonitor.subjects || []).map((sub) => (
+                          <th key={sub.id} title={sub.name}>
+                            {sub.code}
+                          </th>
+                        ))}
+                        <th>Overall</th>
+                        <th>Mastered / Weak</th>
+                        <th>Weak Units</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(masteryMonitor.students || []).length > 0 ? (
+                        masteryMonitor.students.map((st) => (
+                          <tr key={st.email}>
+                            <td>
+                              <div className="db-person-cell">
+                                <div className="db-avatar-sm">
+                                  {getInitials(st.name)}
+                                </div>
+                                <div>
+                                  <div className="db-person-name">{st.name}</div>
+                                  <div className="db-email-cell">{st.email}</div>
+                                </div>
+                              </div>
+                            </td>
+                            {(masteryMonitor.subjects || []).map((sub) => {
+                              const sc = st.subject_scores?.[sub.code];
+                              const pct = sc?.mastery_percentage ?? 0;
+                              return (
+                                <td key={`${st.email}-${sub.code}`}>
+                                  <strong>{pct}%</strong>
+                                  <div
+                                    style={{
+                                      fontSize: "11.5px",
+                                      color: "var(--slate-500)",
+                                    }}
+                                  >
+                                    {sc?.mastered_topics ?? 0}/
+                                    {sc?.total_topics ?? 0} mastered
+                                  </div>
+                                </td>
+                              );
+                            })}
+                            <td>
+                              <strong>{st.overall_mastery_percentage}%</strong>
+                            </td>
+                            <td>
+                              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                                <span className="db-badge db-badge--success">
+                                  {st.mastered} mastered
+                                </span>
+                                {st.weak > 0 && (
+                                  <span className="db-badge db-badge--warning">
+                                    {st.weak} weak
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td style={{ maxWidth: "260px", fontSize: "12.5px", color: "var(--slate-600)" }}>
+                              {st.weak_topics?.length > 0 ? (
+                                st.weak_topics.slice(0, 3).map((wt) => (
+                                  <div key={wt.topic_id}>
+                                    <strong>{wt.subject_code}:</strong>{" "}
+                                    {wt.topic_title} ({wt.mastery_percentage}%)
+                                  </div>
+                                ))
+                              ) : (
+                                <span style={{ color: "var(--slate-400)" }}>
+                                  No weak units flagged
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      ) : (
+                        <tr>
+                          <td colSpan={(masteryMonitor.subjects?.length || 0) + 4}>
+                            <div className="db-empty">
+                              <h3>No students found</h3>
+                              <p>Registered students will appear here automatically.</p>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+          )}
+
           {/* Subjects & Performance Summary */}
           <section className="db-grid-2">
             <div className="db-card" id="subjects">
@@ -487,10 +608,28 @@ function TeacherDashboard() {
                   <IconBookOpen size={19} />
                 </div>
               </div>
-              <p className="db-rec-text">
-                <strong>{dashboardData.total_subjects ?? 0}</strong> subjects
-                are currently tracked across student learning records.
+              <p className="db-rec-text" style={{ marginBottom: "14px" }}>
+                Create and manage subjects, ordered topics, prerequisites, and
+                study materials for your students.
               </p>
+              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                <Link
+                  to="/teacher/subjects"
+                  className="db-btn db-btn--primary"
+                  style={{ textDecoration: "none" }}
+                >
+                  Manage Subjects & Topics
+                  <IconArrowRight size={15} />
+                </Link>
+                <Link
+                  to="/teacher/questions"
+                  className="db-btn db-btn--secondary"
+                  style={{ textDecoration: "none" }}
+                >
+                  Question Bank & Analytics
+                  <IconArrowRight size={15} />
+                </Link>
+              </div>
             </div>
 
             <div className="db-card" id="performance">

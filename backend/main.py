@@ -37,6 +37,16 @@ from database import psychometric_results_collection
 from models import PsychometricAnswerSubmission
 from database import subjects_collection, topics_collection
 from models import SubjectCreate, TopicCreate, LearningMaterialCreate
+from database import topic_questions_collection, student_mastery_collection
+from models import TopicQuestionCreate, TopicQuizSubmission
+from bkt import (
+    DEFAULT_P_GUESS,
+    DEFAULT_P_KNOW,
+    DEFAULT_P_LEARN,
+    DEFAULT_P_SLIP,
+    classify_mastery,
+    update_bkt,
+)
 
 load_dotenv()
 
@@ -938,6 +948,8 @@ def create_topic(
         "title": title,
         "description": topic.description.strip(),
         "order": topic.order,
+        "weightage": topic.weightage,
+        "sessions": topic.sessions,
         "prerequisite_topic_ids": prereq_oids,
         "learning_materials": [],
         "created_by": user["email"],
@@ -953,6 +965,8 @@ def create_topic(
         "subject_id": topic.subject_id,
         "title": title,
         "order": topic.order,
+        "weightage": topic.weightage,
+        "sessions": topic.sessions,
         "prerequisite_topic_ids": [str(oid) for oid in prereq_oids]
     }
 
@@ -994,6 +1008,8 @@ def list_subject_topics(
                 "title": t["title"],
                 "description": t.get("description", ""),
                 "order": t.get("order", 1),
+                "weightage": t.get("weightage"),
+                "sessions": t.get("sessions"),
                 "prerequisites": [
                     {
                         "id": str(pid),
@@ -1042,4 +1058,655 @@ def add_topic_material(
         "message": "Learning material added successfully",
         "topic_id": topic_id,
         "material": material_doc
+    }
+
+
+
+# ----------------------------------
+# BAYESIAN KNOWLEDGE TRACING (BKT) & ADAPTIVE LEARNING
+# ----------------------------------
+
+@app.post("/topic-questions", status_code=201)
+def create_topic_question(
+    payload: TopicQuestionCreate,
+    user: dict = Depends(require_roles("teacher"))
+):
+    if not ObjectId.is_valid(payload.topic_id):
+        raise HTTPException(status_code=400, detail="Invalid topic ID")
+
+    topic_oid = ObjectId(payload.topic_id)
+    topic = topics_collection.find_one({"_id": topic_oid, "is_active": True})
+    if not topic:
+        raise HTTPException(status_code=404, detail="Topic not found")
+
+    if payload.correct_option_index >= len(payload.options):
+        raise HTTPException(
+            status_code=400,
+            detail="Correct option index is out of range for the provided options"
+        )
+
+    doc = {
+        "subject_id": topic["subject_id"],
+        "topic_id": topic_oid,
+        "question": payload.question.strip(),
+        "difficulty": payload.difficulty,
+        "options": [opt.strip() for opt in payload.options],
+        "correct_option_index": payload.correct_option_index,
+        "explanation": payload.explanation.strip(),
+        "created_by": user["email"],
+        "created_at": datetime.now(timezone.utc),
+        "is_active": True
+    }
+
+    result = topic_questions_collection.insert_one(doc)
+
+    return {
+        "message": "Topic question created successfully",
+        "id": str(result.inserted_id),
+        "topic_id": payload.topic_id,
+        "subject_id": str(topic["subject_id"]),
+        "difficulty": payload.difficulty
+    }
+
+
+@app.get("/topics/{topic_id}/questions")
+def get_topic_questions(
+    topic_id: str,
+    user: dict = Depends(require_roles("student", "teacher"))
+):
+    if not ObjectId.is_valid(topic_id):
+        raise HTTPException(status_code=400, detail="Invalid topic ID")
+
+    topic_oid = ObjectId(topic_id)
+    topic = topics_collection.find_one({"_id": topic_oid, "is_active": True})
+    if not topic:
+        raise HTTPException(status_code=404, detail="Topic not found")
+
+    subject = subjects_collection.find_one({"_id": topic["subject_id"]})
+
+    questions = list(
+        topic_questions_collection.find(
+            {"topic_id": topic_oid, "is_active": True},
+            {
+                "_id": 1,
+                "question": 1,
+                "difficulty": 1,
+                "options": 1
+            }
+        )
+    )
+
+    random.shuffle(questions)
+
+    return {
+        "topic": {
+            "id": str(topic["_id"]),
+            "title": topic["title"],
+            "description": topic.get("description", ""),
+            "weightage": topic.get("weightage"),
+            "subject_id": str(topic["subject_id"]),
+            "subject_name": subject["name"] if subject else "",
+            "subject_code": subject["code"] if subject else ""
+        },
+        "total_questions": len(questions),
+        "questions": [
+            {
+                "id": str(q["_id"]),
+                "question": q["question"],
+                "difficulty": q.get("difficulty", "medium"),
+                "options": q["options"]
+            }
+            for q in questions
+        ]
+    }
+
+
+@app.post("/topics/{topic_id}/quiz/submit")
+def submit_topic_quiz(
+    topic_id: str,
+    submission: TopicQuizSubmission,
+    user: dict = Depends(require_roles("student"))
+):
+    if not ObjectId.is_valid(topic_id):
+        raise HTTPException(status_code=400, detail="Invalid topic ID")
+
+    topic_oid = ObjectId(topic_id)
+    topic = topics_collection.find_one({"_id": topic_oid, "is_active": True})
+    if not topic:
+        raise HTTPException(status_code=404, detail="Topic not found")
+
+    # Validate answers & reject duplicates
+    seen_qids = set()
+    parsed_answers = []
+    for ans in submission.answers:
+        if not ObjectId.is_valid(ans.question_id):
+            raise HTTPException(status_code=400, detail="Invalid question ID")
+        q_oid = ObjectId(ans.question_id)
+        if q_oid in seen_qids:
+            raise HTTPException(status_code=400, detail="Duplicate question answers are not allowed")
+        seen_qids.add(q_oid)
+        parsed_answers.append((q_oid, ans.selected_option_index))
+
+    question_docs = list(
+        topic_questions_collection.find({
+            "_id": {"$in": list(seen_qids)},
+            "topic_id": topic_oid,
+            "is_active": True
+        })
+    )
+    q_map = {q["_id"]: q for q in question_docs}
+
+    if len(q_map) != len(seen_qids):
+        raise HTTPException(
+            status_code=400,
+            detail="One or more questions do not belong to this topic"
+        )
+
+    # Fetch existing BKT state for this student + topic
+    existing_mastery = student_mastery_collection.find_one({
+        "student_email": user["email"],
+        "topic_id": topic_oid
+    })
+
+    previous_p_know = (
+        float(existing_mastery["p_know"])
+        if existing_mastery
+        else DEFAULT_P_KNOW
+    )
+    p_learn = float(existing_mastery.get("p_learn", DEFAULT_P_LEARN)) if existing_mastery else DEFAULT_P_LEARN
+    p_guess = float(existing_mastery.get("p_guess", DEFAULT_P_GUESS)) if existing_mastery else DEFAULT_P_GUESS
+    p_slip = float(existing_mastery.get("p_slip", DEFAULT_P_SLIP)) if existing_mastery else DEFAULT_P_SLIP
+    total_attempts = int(existing_mastery.get("attempts", 0)) if existing_mastery else 0
+    total_correct = int(existing_mastery.get("correct", 0)) if existing_mastery else 0
+    total_incorrect = int(existing_mastery.get("incorrect", 0)) if existing_mastery else 0
+
+    current_p_know = previous_p_know
+    quiz_correct = 0
+    quiz_incorrect = 0
+    review = []
+
+    for q_oid, selected_idx in parsed_answers:
+        q = q_map[q_oid]
+        is_correct = selected_idx == q["correct_option_index"]
+        if is_correct:
+            quiz_correct += 1
+            total_correct += 1
+        else:
+            quiz_incorrect += 1
+            total_incorrect += 1
+
+        total_attempts += 1
+        current_p_know = update_bkt(
+            current_p_know,
+            is_correct=is_correct,
+            p_learn=p_learn,
+            p_guess=p_guess,
+            p_slip=p_slip
+        )
+
+        review.append({
+            "question_id": str(q_oid),
+            "question": q["question"],
+            "selected_option_index": selected_idx,
+            "correct_option_index": q["correct_option_index"],
+            "is_correct": is_correct,
+            "explanation": q.get("explanation", "")
+        })
+
+    status = classify_mastery(current_p_know, total_attempts)
+    now = datetime.now(timezone.utc)
+
+    student_mastery_collection.update_one(
+        {
+            "student_email": user["email"],
+            "topic_id": topic_oid
+        },
+        {
+            "$set": {
+                "subject_id": topic["subject_id"],
+                "p_know": current_p_know,
+                "p_learn": p_learn,
+                "p_guess": p_guess,
+                "p_slip": p_slip,
+                "attempts": total_attempts,
+                "correct": total_correct,
+                "incorrect": total_incorrect,
+                "status": status,
+                "last_practiced_at": now
+            },
+            "$setOnInsert": {
+                "created_at": now
+            }
+        },
+        upsert=True
+    )
+
+    quiz_total = quiz_correct + quiz_incorrect
+    quiz_percentage = round((quiz_correct / quiz_total) * 100, 2) if quiz_total > 0 else 0
+
+    return {
+        "message": "Topic quiz evaluated and mastery updated using BKT",
+        "topic_id": topic_id,
+        "topic_title": topic["title"],
+        "score": {
+            "total": quiz_total,
+            "correct": quiz_correct,
+            "incorrect": quiz_incorrect,
+            "percentage": quiz_percentage
+        },
+        "bkt": {
+            "previous_p_know": round(previous_p_know, 4),
+            "updated_p_know": current_p_know,
+            "mastery_percentage": round(current_p_know * 100, 1),
+            "status": status,
+            "p_learn": p_learn,
+            "p_guess": p_guess,
+            "p_slip": p_slip
+        },
+        "review": review
+    }
+
+
+@app.get("/student/mastery")
+def get_student_mastery(
+    user: dict = Depends(require_roles("student"))
+):
+    subjects = list(subjects_collection.find({"is_active": True}).sort("created_at", 1))
+    topics = list(
+        topics_collection.find({"is_active": True}).sort([("order", 1), ("created_at", 1)])
+    )
+    mastery_docs = list(
+        student_mastery_collection.find({"student_email": user["email"]})
+    )
+    question_counts = {
+        row["_id"]: row["count"]
+        for row in topic_questions_collection.aggregate([
+            {"$match": {"is_active": True}},
+            {"$group": {"_id": "$topic_id", "count": {"$sum": 1}}}
+        ])
+    }
+
+    mastery_by_topic = {m["topic_id"]: m for m in mastery_docs}
+    subject_by_id = {s["_id"]: s for s in subjects}
+    topic_by_id = {t["_id"]: t for t in topics}
+
+    # Build subject-grouped mastery and counts
+    topics_by_subject = {s["_id"]: [] for s in subjects}
+    for t in topics:
+        if t["subject_id"] in topics_by_subject:
+            topics_by_subject[t["subject_id"]].append(t)
+
+    mastered_count = 0
+    developing_count = 0
+    weak_count = 0
+    not_started_count = 0
+
+    subject_summaries = []
+    recommendation_candidates = []
+
+    for s in subjects:
+        s_topics = topics_by_subject.get(s["_id"], [])
+        s_mastery_sum = 0.0
+        s_mastered = 0
+        s_weak = 0
+        formatted_topics = []
+
+        for t in s_topics:
+            m = mastery_by_topic.get(t["_id"])
+            attempts = int(m.get("attempts", 0)) if m else 0
+            p_know = float(m.get("p_know", DEFAULT_P_KNOW)) if m else DEFAULT_P_KNOW
+            status = classify_mastery(p_know, attempts)
+
+            if status == "mastered":
+                mastered_count += 1
+                s_mastered += 1
+            elif status == "developing":
+                developing_count += 1
+            elif status == "weak":
+                weak_count += 1
+                s_weak += 1
+            else:
+                not_started_count += 1
+
+            s_mastery_sum += p_know if attempts > 0 else 0.0
+
+            prereq_ids = t.get("prerequisite_topic_ids", [])
+            unmet_prereqs = []
+            for pid in prereq_ids:
+                pm = mastery_by_topic.get(pid)
+                p_attempts = int(pm.get("attempts", 0)) if pm else 0
+                p_val = float(pm.get("p_know", DEFAULT_P_KNOW)) if pm else DEFAULT_P_KNOW
+                if classify_mastery(p_val, p_attempts) != "mastered" and pid in topic_by_id:
+                    unmet_prereqs.append({
+                        "id": str(pid),
+                        "title": topic_by_id[pid]["title"]
+                    })
+
+            t_entry = {
+                "id": str(t["_id"]),
+                "title": t["title"],
+                "order": t.get("order", 1),
+                "weightage": t.get("weightage"),
+                "sessions": t.get("sessions"),
+                "question_count": question_counts.get(t["_id"], 0),
+                "p_know": round(p_know, 4),
+                "mastery_percentage": round(p_know * 100, 1) if attempts > 0 else 0,
+                "attempts": attempts,
+                "correct": int(m.get("correct", 0)) if m else 0,
+                "incorrect": int(m.get("incorrect", 0)) if m else 0,
+                "status": status,
+                "last_practiced_at": m.get("last_practiced_at") if m else None,
+                "unmet_prerequisites": unmet_prereqs,
+                "learning_materials": t.get("learning_materials", [])
+            }
+            formatted_topics.append(t_entry)
+
+            # Build adaptive recommendations
+            weight = t.get("weightage") or 0
+            if status == "weak":
+                recommendation_candidates.append({
+                    "priority": 1,
+                    "sort_key": (1, p_know, -weight, t.get("order", 1)),
+                    "reason": f"Weak mastery ({round(p_know * 100, 1)}%) — revise fundamentals and retake the quiz.",
+                    "subject_id": str(s["_id"]),
+                    "subject_name": s["name"],
+                    "subject_code": s["code"],
+                    "topic_id": str(t["_id"]),
+                    "topic_title": t["title"],
+                    "status": status,
+                    "mastery_percentage": round(p_know * 100, 1),
+                    "weightage": t.get("weightage"),
+                    "learning_materials": t.get("learning_materials", [])[:2]
+                })
+            elif status == "developing":
+                recommendation_candidates.append({
+                    "priority": 2,
+                    "sort_key": (2, p_know, -weight, t.get("order", 1)),
+                    "reason": f"Developing mastery ({round(p_know * 100, 1)}%) — one more strong practice quiz can reach mastery.",
+                    "subject_id": str(s["_id"]),
+                    "subject_name": s["name"],
+                    "subject_code": s["code"],
+                    "topic_id": str(t["_id"]),
+                    "topic_title": t["title"],
+                    "status": status,
+                    "mastery_percentage": round(p_know * 100, 1),
+                    "weightage": t.get("weightage"),
+                    "learning_materials": t.get("learning_materials", [])[:2]
+                })
+            elif status == "not_started" and len(unmet_prereqs) == 0:
+                recommendation_candidates.append({
+                    "priority": 3,
+                    "sort_key": (3, t.get("order", 1), -weight, 0),
+                    "reason": "Ready to start — all prerequisites satisfied.",
+                    "subject_id": str(s["_id"]),
+                    "subject_name": s["name"],
+                    "subject_code": s["code"],
+                    "topic_id": str(t["_id"]),
+                    "topic_title": t["title"],
+                    "status": status,
+                    "mastery_percentage": 0,
+                    "weightage": t.get("weightage"),
+                    "learning_materials": t.get("learning_materials", [])[:2]
+                })
+
+        total_s_topics = len(s_topics)
+        avg_subject_pct = (
+            round((s_mastery_sum / total_s_topics) * 100, 1)
+            if total_s_topics > 0 else 0
+        )
+
+        subject_summaries.append({
+            "id": str(s["_id"]),
+            "name": s["name"],
+            "code": s["code"],
+            "difficulty": s.get("difficulty", "beginner"),
+            "total_topics": total_s_topics,
+            "mastered_topics": s_mastered,
+            "weak_topics": s_weak,
+            "average_mastery_percentage": avg_subject_pct,
+            "topics": formatted_topics
+        })
+
+    recommendation_candidates.sort(key=lambda r: r["sort_key"])
+    recommendations = [
+        {k: v for k, v in rec.items() if k != "sort_key"}
+        for rec in recommendation_candidates[:6]
+    ]
+
+    total_active_topics = mastered_count + developing_count + weak_count + not_started_count
+    overall_mastery_pct = (
+        round(
+            sum(
+                s["average_mastery_percentage"] * s["total_topics"]
+                for s in subject_summaries
+            ) / total_active_topics,
+            1
+        )
+        if total_active_topics > 0 else 0
+    )
+
+    return {
+        "student_email": user["email"],
+        "overall_mastery_percentage": overall_mastery_pct,
+        "summary": {
+            "total_topics": total_active_topics,
+            "mastered": mastered_count,
+            "developing": developing_count,
+            "weak": weak_count,
+            "not_started": not_started_count
+        },
+        "subjects": subject_summaries,
+        "recommendations": recommendations
+    }
+
+
+@app.get("/teacher/student-mastery")
+def get_teacher_student_mastery(
+    user: dict = Depends(require_roles("teacher"))
+):
+    students = list(
+        users_collection.find({"role": "student"}, {"_id": 0, "name": 1, "email": 1})
+    )
+    subjects = list(subjects_collection.find({"is_active": True}).sort("created_at", 1))
+    topics = list(
+        topics_collection.find({"is_active": True}).sort([("order", 1), ("created_at", 1)])
+    )
+    all_mastery = list(student_mastery_collection.find({}))
+
+    topics_by_subject = {s["_id"]: [] for s in subjects}
+    topic_by_id = {}
+    for t in topics:
+        topic_by_id[t["_id"]] = t
+        if t["subject_id"] in topics_by_subject:
+            topics_by_subject[t["subject_id"]].append(t)
+
+    mastery_map = {}
+    for m in all_mastery:
+        mastery_map[(m["student_email"], m["topic_id"])] = m
+
+    subject_meta = [
+        {
+            "id": str(s["_id"]),
+            "code": s["code"],
+            "name": s["name"],
+            "topic_count": len(topics_by_subject.get(s["_id"], []))
+        }
+        for s in subjects
+    ]
+
+    student_rows = []
+    for student in students:
+        email = student["email"]
+        mastered = 0
+        developing = 0
+        weak = 0
+        not_started = 0
+        practiced_sum = 0.0
+        weak_topics = []
+        subject_scores = {}
+
+        for s in subjects:
+            s_topics = topics_by_subject.get(s["_id"], [])
+            s_sum = 0.0
+            s_practiced = 0
+            s_mastered = 0
+
+            for t in s_topics:
+                m = mastery_map.get((email, t["_id"]))
+                attempts = int(m.get("attempts", 0)) if m else 0
+                p_know = float(m.get("p_know", DEFAULT_P_KNOW)) if m else DEFAULT_P_KNOW
+                status = classify_mastery(p_know, attempts)
+
+                if status == "mastered":
+                    mastered += 1
+                    s_mastered += 1
+                elif status == "developing":
+                    developing += 1
+                elif status == "weak":
+                    weak += 1
+                    weak_topics.append({
+                        "subject_code": s["code"],
+                        "topic_id": str(t["_id"]),
+                        "topic_title": t["title"],
+                        "mastery_percentage": round(p_know * 100, 1)
+                    })
+                else:
+                    not_started += 1
+
+                if attempts > 0:
+                    s_sum += p_know
+                    s_practiced += 1
+                    practiced_sum += p_know
+
+            subject_scores[s["code"]] = {
+                "subject_name": s["name"],
+                "mastery_percentage": (
+                    round((s_sum / len(s_topics)) * 100, 1)
+                    if len(s_topics) > 0 else 0
+                ),
+                "mastered_topics": s_mastered,
+                "total_topics": len(s_topics),
+                "practiced_topics": s_practiced
+            }
+
+        total_topics = len(topics)
+        overall_pct = (
+            round((practiced_sum / total_topics) * 100, 1)
+            if total_topics > 0 else 0
+        )
+
+        student_rows.append({
+            "name": student.get("name", "Student"),
+            "email": email,
+            "overall_mastery_percentage": overall_pct,
+            "mastered": mastered,
+            "developing": developing,
+            "weak": weak,
+            "not_started": not_started,
+            "subject_scores": subject_scores,
+            "weak_topics": weak_topics
+        })
+
+    return {
+        "total_students": len(student_rows),
+        "total_topics": len(topics),
+        "subjects": subject_meta,
+        "students": student_rows
+    }
+
+
+
+# ----------------------------------
+# TEACHER QUESTION BANK & PSYCHOMETRIC ANALYTICS
+# ----------------------------------
+
+@app.get("/teacher/topic-questions")
+def list_teacher_topic_questions(
+    topic_id: str | None = None,
+    user: dict = Depends(require_roles("teacher"))
+):
+    query = {"is_active": True}
+    if topic_id:
+        if not ObjectId.is_valid(topic_id):
+            raise HTTPException(status_code=400, detail="Invalid topic ID")
+        query["topic_id"] = ObjectId(topic_id)
+
+    questions = list(
+        topic_questions_collection.find(query).sort("created_at", -1)
+    )
+
+    return {
+        "total_questions": len(questions),
+        "questions": [
+            {
+                "id": str(q["_id"]),
+                "subject_id": str(q["subject_id"]),
+                "topic_id": str(q["topic_id"]),
+                "question": q["question"],
+                "difficulty": q.get("difficulty", "medium"),
+                "options": q["options"],
+                "correct_option_index": q.get("correct_option_index", 0),
+                "explanation": q.get("explanation", ""),
+                "created_by": q.get("created_by", ""),
+                "created_at": q.get("created_at")
+            }
+            for q in questions
+        ]
+    }
+
+
+@app.get("/teacher/psychometric-results")
+def get_teacher_psychometric_results(
+    user: dict = Depends(require_roles("teacher"))
+):
+    students = list(
+        users_collection.find({"role": "student"}, {"_id": 0, "name": 1, "email": 1})
+    )
+    name_by_email = {s["email"]: s.get("name", "Student") for s in students}
+
+    results = list(
+        psychometric_results_collection.find({}).sort("created_at", -1)
+    )
+
+    formatted = []
+    pct_sum = 0.0
+    dim_totals = {}
+
+    for r in results:
+        email = r.get("student_email", "")
+        pct = float(r.get("percentage", 0))
+        pct_sum += pct
+
+        dim_scores = r.get("dimension_scores", {}) or {}
+        for dim, sc in dim_scores.items():
+            if dim not in dim_totals:
+                dim_totals[dim] = {"sum": 0.0, "count": 0}
+            dim_totals[dim]["sum"] += float(sc.get("percentage", 0))
+            dim_totals[dim]["count"] += 1
+
+        formatted.append({
+            "attempt_id": str(r["attempt_id"]),
+            "student_name": name_by_email.get(email, email.split("@")[0] if email else "Student"),
+            "student_email": email,
+            "total_questions": r.get("total_questions", 0),
+            "answered": r.get("answered", 0),
+            "correct": r.get("correct", 0),
+            "incorrect": r.get("incorrect", 0),
+            "unanswered": r.get("unanswered", 0),
+            "percentage": pct,
+            "submitted_at": r.get("created_at")
+        })
+
+    dimension_averages = {
+        dim: round(vals["sum"] / vals["count"], 1) if vals["count"] > 0 else 0
+        for dim, vals in dim_totals.items()
+    }
+
+    avg_pct = round(pct_sum / len(formatted), 1) if formatted else 0
+
+    return {
+        "total_attempts": len(formatted),
+        "average_percentage": avg_pct,
+        "dimension_averages": dimension_averages,
+        "results": formatted
     }
